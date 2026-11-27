@@ -13,6 +13,7 @@ system design, not just how you write code.
 
 | File                                               | What it covers                                                                        | Priority   |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------- |
+| [`ISSUE-FIRST.md`](./ISSUE-FIRST.md)               | Single register of **all** project issues, with status, evidence and work order       | 🔴 High    |
 | [`SECURITY-ISSUES.md`](./SECURITY-ISSUES.md)       | Every real security gap found in the codebase — with fix plan for each                | 🔴 High    |
 | [`ARCHITECTURE-GAPS.md`](./ARCHITECTURE-GAPS.md)   | Every known architectural gap — readiness probes, worker metrics, alerting, scaling   | 🔴 High    |
 | [`FESTIVAL-MARKETING.md`](./FESTIVAL-MARKETING.md) | New feature: festival/event marketing template generator — full product + tech design | 🟡 Feature |

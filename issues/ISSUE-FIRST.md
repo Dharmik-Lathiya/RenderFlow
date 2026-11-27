@@ -1,0 +1,475 @@
+# Issue-First Register — RenderFlow
+
+**Created:** 2026-11-27  
+**Reconciled:** 2026-11-27 against the current code and deployment configs.  
+**Purpose:** one place to see every issue in the project _before_ implementation starts.
+
+"Issue-first" means no code change begins until the problem is written down with
+**evidence, impact, a fix plan, and acceptance criteria**. This file is the index
+of those issues. Long-form design records stay in their own files and are linked
+from the register; an issue is never implemented from a chat message alone.
+
+> **Status authority:** `SECURITY-ISSUES.md` and `ARCHITECTURE-GAPS.md` are
+> pre-implementation records; several of their statuses are stale. This register
+> reflects the code as it exists today.  
+> **Source precedence:** `PROJECT.md` (spec) → `issues/` (design record) →
+> `docs/engineering-audit/` (verification evidence) → code. If they disagree,
+> stop and flag the conflict instead of silently picking one.
+
+---
+
+## 1. Status legend
+
+| Status         | Meaning                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| 🔴 **OPEN**    | Real gap in the current code or deployed configuration. Needs an issue-first note before work. |
+| 🟠 **BLOCKED** | Gap is understood, but needs credentials, a platform app, or an external decision.             |
+| 🟡 **PARTIAL** | Code is fixed, but the deployed config, a sub-item, or verification is still missing.          |
+| ✅ **FIXED**   | Verified in code, with a regression test where one is required.                                |
+| ⚠️ **DRIFT**   | Two sources disagree; reconcile the documentation before acting.                               |
+
+**Headline:** of the 40 `AUD-*` findings, 23 are open, 5 blocked and 12 fixed in
+the audit register. Code has since closed several more of those, plus 8 of the
+12 `SEC-*` and 5 of the 9 `ARCH-*` items. The remaining work is concentrated in
+**real social/billing providers, deployment configuration, and six P1
+correctness defects**; §2.8 lists the smaller documented gaps that surfaced in
+the second audit pass.
+
+---
+
+## 2. Master register
+
+### 2.1 Correctness, credits, tenancy (P1)
+
+| ID     | Issue                                                                  | Status   | Detail                                                             |
+| ------ | ---------------------------------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| AUD-09 | Heartbeat detects lost lease but the loss is never propagated to work  | 🔴 OPEN  | [MASTER_AUDIT §2](./../docs/engineering-audit/MASTER_AUDIT.md)     |
+| AUD-22 | OWNER can create and approve the same post (no `createdBy`)            | 🔴 OPEN  | [SECURITY_AUDIT §2](./../docs/engineering-audit/SECURITY_AUDIT.md) |
+| AUD-23 | Content→media handoff can return `HANDED_OFF` without queueing `IMAGE` | 🔴 OPEN  | [MASTER_AUDIT §2](./../docs/engineering-audit/MASTER_AUDIT.md)     |
+| AUD-24 | Publisher lease/status writes after claim are not `worker_id`-guarded  | 🔴 OPEN  | [SECURITY_AUDIT §2](./../docs/engineering-audit/SECURITY_AUDIT.md) |
+| AUD-28 | Deterministic BullMQ job IDs collapse distinct outbox events           | 🔴 OPEN  | [MASTER_AUDIT §2](./../docs/engineering-audit/MASTER_AUDIT.md)     |
+| AUD-29 | `credits.refunded` message semantics / poison-message handling         | 🔴 OPEN  | [MASTER_AUDIT §2](./../docs/engineering-audit/MASTER_AUDIT.md)     |
+| AUD-13 | `JobsService.isSettled()` has no workspace scope in the helper         | 🔴 OPEN  | [SECURITY_AUDIT §2](./../docs/engineering-audit/SECURITY_AUDIT.md) |
+| AUD-19 | Credit ledger pagination ignored `offset`                              | ✅ FIXED | [MASTER_AUDIT §2](./../docs/engineering-audit/MASTER_AUDIT.md)     |
+
+### 2.2 External providers and live deployment
+
+| ID         | Issue                                                                         | Status      | Detail                                                                         |
+| ---------- | ----------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------ |
+| AUD-02     | No real social publish adapter; production now fails closed instead           | 🟡 PARTIAL  | [MASTER_AUDIT §2](./../docs/engineering-audit/MASTER_AUDIT.md)                 |
+| AUD-04     | No OAuth authorization-code flow; `POST /social-accounts` takes a token       | 🟠 BLOCKED  | [KNOWN_LIMITATIONS](./../docs/engineering-audit/KNOWN_LIMITATIONS.md)          |
+| AUD-05     | Real AI/image/TTS/email/S3/billing credentials never exercised                | 🟠 BLOCKED  | [MASTER_AUDIT §2](./../docs/engineering-audit/MASTER_AUDIT.md)                 |
+| ARCH-07    | No real social publish or billing adapter (AI and email adapters exist)       | 🟡 PARTIAL  | [ARCHITECTURE-GAPS](./ARCHITECTURE-GAPS.md)                                    |
+| RF-LIVE-01 | Live web origin returns 404 for `/api/v1/health/live` — API host unset        | 🔴 OPEN     | [PRODUCTION_READINESS §3](./../docs/engineering-audit/PRODUCTION_READINESS.md) |
+| SEC-04     | Resend/MailHog implemented, but deployed blueprint uses `EMAIL_PROVIDER=none` | 🟡 PARTIAL  | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                                        |
+| DEPLOY-01  | Public blueprint uses `NODE_ENV=development` + mock providers; demo only      | 🟡 PARTIAL  | [DEPLOYMENT-RENDER §5](./DEPLOYMENT-RENDER.md)                                 |
+| DEPLOY-02  | No real billing provider (`disabled                                           | stub` only) | 🔴 OPEN                                                                        | `apps/api/src/credits/billing.ts`, `credits.service.ts` |
+
+### 2.3 Security
+
+| ID     | Issue                                                                        | Status     | Detail                                                          |
+| ------ | ---------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------- |
+| SEC-02 | Rate limiter: Redis store exists, deployment uses `memory`, Redis fails open | 🟡 PARTIAL | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-03 | XFF hardening exists but Render sets `TRUST_PROXY=1` without an allow-list   | 🟡 PARTIAL | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-04 | Email delivery code complete; live demo drops mail                           | 🟡 PARTIAL | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-05 | Upload MIME now magic-byte checked; no `sharp` decode step                   | 🟡 PARTIAL | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-06 | Refresh-token family revocation                                              | ✅ FIXED   | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-07 | Nonce-based CSP on the web app (`style-src 'unsafe-inline'` remains)         | ✅ FIXED   | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-08 | Base and Compose images digest-pinned                                        | ✅ FIXED   | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-09 | Dependabot + CI `pnpm audit`                                                 | ✅ FIXED   | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-10 | Bull Board has a manual admin-token check and audit log                      | ✅ FIXED   | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-11 | No WAF or DDoS protection                                                    | 🔴 OPEN    | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| SEC-12 | No external penetration test                                                 | 🔴 OPEN    | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+| AUD-10 | `POST /auth/logout` is public and unthrottled                                | 🔴 OPEN    | [SECURITY_AUDIT](./../docs/engineering-audit/SECURITY_AUDIT.md) |
+| SEC-01 | Readiness endpoint had no dependency probes (= ARCH-01)                      | ✅ FIXED   | [SECURITY-ISSUES](./SECURITY-ISSUES.md)                         |
+
+### 2.4 Reliability, observability, operations
+
+| ID      | Issue                                                                                            | Status     | Detail                                                                         |
+| ------- | ------------------------------------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------ |
+| ARCH-02 | Workers expose no `/metrics`                                                                     | ✅ FIXED   | [ARCHITECTURE-GAPS](./ARCHITECTURE-GAPS.md)                                    |
+| ARCH-03 | Alerts never delivered                                                                           | 🟡 PARTIAL | [ARCHITECTURE-GAPS](./ARCHITECTURE-GAPS.md)                                    |
+| ARCH-05 | `notifications` queue has no consumer                                                            | ✅ FIXED   | [ARCHITECTURE-GAPS](./ARCHITECTURE-GAPS.md)                                    |
+| ARCH-06 | Analytics/reaper no hot spare                                                                    | 🟡 PARTIAL | [ARCHITECTURE-GAPS](./ARCHITECTURE-GAPS.md)                                    |
+| ARCH-08 | No replay for terminal `publish_jobs`                                                            | ✅ FIXED   | [ARCHITECTURE-GAPS](./ARCHITECTURE-GAPS.md)                                    |
+| ARCH-09 | No automated backup schedule                                                                     | 🔴 OPEN    | [ARCHITECTURE-GAPS](./ARCHITECTURE-GAPS.md)                                    |
+| AUD-36  | Redis scrape target is not an exporter                                                           | 🔴 OPEN    | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)                    |
+| AUD-37  | `METRICS_PORT` collisions                                                                        | 🟡 PARTIAL | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)                    |
+| AUD-38  | Shutdown drain ordering not verified                                                             | 🔴 OPEN    | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)                    |
+| OPS-01  | Compose boot, image builds, Grafana panels, alert delivery and backup drill not observed locally | 🔴 OPEN    | [KNOWN_LIMITATIONS](./../docs/engineering-audit/KNOWN_LIMITATIONS.md)          |
+| OPS-02  | No k6 load/soak result (p95, queue drain, publish burst)                                         | 🔴 OPEN    | [PRODUCTION_READINESS §2](./../docs/engineering-audit/PRODUCTION_READINESS.md) |
+
+### 2.5 Deployment/config gaps found in this audit (new)
+
+| ID        | Issue                                                                                     | Status     | Evidence                                                          |
+| --------- | ----------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- |
+| DEPLOY-03 | Render Redis published to `0.0.0.0/0`                                                     | 🔴 OPEN    | `render.yaml:83-90`                                               |
+| DEPLOY-04 | `render.yaml` sets `RATE_LIMIT_STORE=memory` despite docs requiring `redis`               | 🔴 OPEN    | `render.yaml:38-41`, `.env.example:81-85`                         |
+| DEPLOY-05 | Redis rate limiter fails open during an outage (no throttling)                            | 🟡 PARTIAL | `rate-limit.store.redis.ts:25-28`                                 |
+| DEPLOY-06 | Blueprint health check is `/health/live`; `/health/ready` probes unused; Railway has none | 🔴 OPEN    | `render.yaml:104`, `railway.toml`, `DEPLOYMENT-RENDER.md:161-164` |
+| DEPLOY-07 | Railway deployment omits `analytics-worker`                                               | 🔴 OPEN    | `railway.toml`, `DEPLOYMENT-DEMO.md:93-103`                       |
+| DEPLOY-08 | Backup docs claim Neon backups, but the deployed DB is Render Postgres                    | ⚠️ DRIFT   | `docs/backup-restore.md:7-13`, `render.yaml:77-80`                |
+| DEPLOY-09 | Grafana ships with `admin/admin` on published port 3001                                   | 🔴 OPEN    | `docker-compose.yml:313-324`                                      |
+| DEPLOY-10 | Placeholder S3 credentials and Slack webhook in deployed/local configs                    | 🔴 OPEN    | `render.yaml:54-67`, `docker-compose.yml:280-283`                 |
+| DEPLOY-11 | `.env.example` suggests partially real social mode that cannot boot                       | ⚠️ DRIFT   | `.env.example:226-229`, `libs/social/src/runtime.ts:214-219`      |
+| DEPLOY-12 | CI runs Node 22 while deployed Docker images use Node 24                                  | 🟡 PARTIAL | `ci.yml:34-37`, `infra/docker/node-app.Dockerfile:15`             |
+
+### 2.6 Testing, config and UI (P2/P3)
+
+| ID                 | Issue                                                                 | Status   | Detail                                                      |
+| ------------------ | --------------------------------------------------------------------- | -------- | ----------------------------------------------------------- |
+| AUD-06             | Coverage gates (95% credits, 80% overall) documented but not enforced | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-08/40          | Jest leaves open handles                                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-11/26          | Direct `process.env` reads bypass validated config                    | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-12             | `brands.colors` array type vs `{}` JSONB default drift                | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-30             | Regenerated `jobId` leaves UI watching stale progress                 | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-32             | Generate idempotency key can suppress a second generation             | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-33             | Unguarded polling/upload abort sets state after unmount               | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-35             | Pre-deploy script shell defect                                        | ✅ FIXED | `bash -n scripts/pre-deploy-check.sh` passes                |
+| AUD-17/18/20/21/34 | SSE lifecycle, scheduled status, sign-out, 402 retry, `CANCELLED`     | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+
+### 2.7 Phase-level partials
+
+| Phase | Gap                                                           | Status     | Detail                                                                             |
+| ----- | ------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------- |
+| 6     | Real AI integration never exercised against a live provider   | 🟠 BLOCKED | [PHASES](../PHASES.md#what-partial-means-here)                                     |
+| 9     | Prometheus/Grafana never rendered a panel in this environment | 🔴 OPEN    | [PHASES](../PHASES.md#what-partial-means-here)                                     |
+| 10    | No CI-hosted load job; README chaos GIF absent                | 🔴 OPEN    | [PHASES](../PHASES.md#what-partial-means-here)                                     |
+| —     | Festival marketing generator (Phase 11)                       | ✅ FIXED   | [FESTIVAL-MARKETING](./FESTIVAL-MARKETING.md), [CREDIT-SYSTEM](./CREDIT-SYSTEM.md) |
+
+---
+
+### 2.8 Additional documented gaps (not in the earlier registers)
+
+These items were found in `PROJECT.md`, `SECURITY.md`, `OPERATIONS.md` and the
+audit docs. They are real issues, just smaller or further out than the P1 cards
+in §3. Attach a detail card in §3 before implementing any of them.
+
+| ID           | Issue                                                                           | Status     | Source                                       |
+| ------------ | ------------------------------------------------------------------------------- | ---------- | -------------------------------------------- |
+| CRED-05      | `partialRefund` for per-line-item settlement deferred; C11 only at ledger level | 🔴 OPEN    | `PROJECT.md:825-827`                         |
+| CRED-06      | No cancel endpoint; credits stay reserved until finish/refund/reaper            | 🔴 OPEN    | `CREDIT-SYSTEM.md:173-182`                   |
+| SOC-03       | Token-refresh dedupe is per-process; two publishers can refresh one token       | 🔴 OPEN    | `PROJECT.md:1219-1225`                       |
+| SOC-04       | Publish rate limits are placeholders, not verified platform quotas              | 🔴 OPEN    | `PROJECT.md:1226-1228`                       |
+| SOC-05       | Partial publish (some targets only) is reported as `FAILED`                     | 🔴 OPEN    | `PROJECT.md:1229-1231`                       |
+| SOC-06       | No real sandbox verification of connect/publish/refresh/no-double-post          | 🟠 BLOCKED | `USER_FLOW_TESTS.md:76-79`                   |
+| SOC-07       | Social metrics adapter has no live credentials (Instagram Graph unverified)     | 🟠 BLOCKED | `FEATURE_INVENTORY.md:106`                   |
+| AI-02        | pgvector backend documented but not written                                     | 🔴 OPEN    | `PROJECT.md:1153-1154`                       |
+| AI-03        | Brand memory is never populated by the approval flow                            | 🔴 OPEN    | `PROJECT.md:1155-1157,1232-1235`             |
+| AI-04        | `OpenAiEmbedder` unused; hash embedder is not semantic                          | 🔴 OPEN    | `PROJECT.md:1158-1160`                       |
+| AI-05        | Provider fallback is per-stage, so one reel can mix providers                   | 🔴 OPEN    | `PROJECT.md:1161-1163`                       |
+| AI-06        | Prompt-injection resistance unverified against a live model                     | 🔴 OPEN    | `SECURITY.md:303-313`                        |
+| AI-07        | Festival generation never run with a real provider                              | 🟠 BLOCKED | `PHASES.md:47-55`                            |
+| FE-06        | `POST /workspaces` specified but not implemented                                | 🔴 OPEN    | `PROJECT.md:873-876`                         |
+| FE-07        | Generated API client has no response types; unknown fields stripped             | 🔴 OPEN    | `PROJECT.md:1305-1306`                       |
+| FE-08        | Calendar drag only tested at DOM-event level                                    | 🟡 PARTIAL | `PROJECT.md:1294-1297`                       |
+| FE-09        | Analytics snapshots show zeros until the first sync                             | 🟡 PARTIAL | `PROJECT.md:1298-1301`                       |
+| SEC-SSRF     | No SSRF protection yet; becomes a blocker when URL fetching ships               | 🔴 OPEN    | `SECURITY.md:372`, `ARCHITECTURE.md:406-407` |
+| SEC-BOARD    | `BULL_BOARD_ENABLED=false` still an unchecked launch requirement                | 🔴 OPEN    | `SECURITY.md:351`                            |
+| SEC-DATA     | Provider data-retention/training terms unreviewed before real AI calls          | 🔴 OPEN    | `SECURITY.md:314-316,360`                    |
+| SEC-DRILL    | Restore drill and incident tabletop remain unchecked                            | 🔴 OPEN    | `SECURITY.md:361`                            |
+| SEC-INFRA    | HTTPS-only, proxy/XFF, CORS/cookies, secret manager, least privilege unchecked  | 🔴 OPEN    | `SECURITY.md:338-347`                        |
+| OBS-02       | Worker metrics are process-only; row-derived gauges remain API-only             | 🟡 PARTIAL | `OPERATIONS.md:72-76`                        |
+| OBS-08       | No on-call rotation or paging integration                                       | 🔴 OPEN    | `OPERATIONS.md:393`                          |
+| DEP-EVICTION | Render Redis may use `allkeys-lru`; queue jobs require `noeviction`             | 🟡 PARTIAL | `DEPLOYMENT-RENDER.md:176-179`               |
+| TEST-04      | No CI k6 job; load script is manual                                             | 🔴 OPEN    | `docs/load-testing.md:77-85`                 |
+| TEST-05      | Queue-drain and same-minute publish burst tests not written                     | 🔴 OPEN    | `PROJECT.md:1586-1589`                       |
+| TEST-08      | `next dev` hydration fails locally (HMR websocket handshake)                    | 🔴 OPEN    | `KNOWN_LIMITATIONS.md:51-53`                 |
+| DOC-02       | `issues/prompts/README.md` baseline paths/schema/env flags are stale            | ⚠️ DRIFT   | `issues/prompts/README.md:36-59`             |
+| DOC-07       | Verification counts disagree (1197/533 vs 1046/491)                             | ⚠️ DRIFT   | `MASTER_AUDIT.md:16-17`, `PHASES.md:145-148` |
+| FE-12        | README chaos GIF still absent from Phase 10 polish                              | 🔴 OPEN    | `PHASES.md:70-75`                            |
+
+#### 2.8.1 Documentation contradictions to reconcile
+
+| ID     | Conflict                                                                                                                        | Resolution rule                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| CON-01 | `MASTER_AUDIT.md` counts 41 findings (16 fixed / 23 open / 2 blocked); this register counts 40 (12 fixed / 23 open / 5 blocked) | This register is current; the audit register is historical         |
+| CON-02 | `load-testing.md`, `PERFORMANCE_AUDIT.md` and `PROJECT.md` disagree on whether k6 results exist                                 | Treat as **no verified load evidence** until numbers are published |
+| CON-12 | `KNOWN_LIMITATIONS.md:36-37` calls `done` reconciliation non-uniform; AUD-31 verified no defect                                 | Update `KNOWN_LIMITATIONS.md`                                      |
+| CON-13 | `KNOWN_LIMITATIONS.md:54` and `MASTER_AUDIT.md:61` call the pre-deploy script broken; `bash -n` now passes                      | Update both docs                                                   |
+| CON-16 | `DEPLOYMENT.md:18-22` says a Render API host exists; `KNOWN_LIMITATIONS.md:25-29` says the live web has none                    | Both true: staging API exists, live rewrite is unconfigured        |
+| CON-17 | `issues/prompts/README.md` records festival tables with no migration; Phase 11 shipped later                                    | Dated baseline, not current status; verify migrations first        |
+
+The other contradictions (CON-03…CON-11) are already represented as fixed or
+partial statuses in §§2.3–2.4: the older design records must be updated in the
+same commit that closes the corresponding issue.
+
+---
+
+## 3. Issue-first detail cards (work on these first)
+
+Each card uses the form required by `AGENTS.md` §2: **problem → evidence →
+impact → fix plan → acceptance criteria**. Do not start implementation before
+the card is reviewed and the phase order is respected.
+
+### RF-01 — Configure the live API origin (RF-LIVE-01)
+
+- **Problem:** the deployed web app serves the fixed client bundle but
+  `https://renderflowapp.vercel.app/api/v1/health/live` returns 404. Sign-in
+  cannot reach the API.
+- **Evidence:** `KNOWN_LIMITATIONS.md §7`, `PRODUCTION_READINESS.md §2–3`.
+- **Impact:** the public demo is unusable — no registration or login.
+- **Fix plan:** set `API_INTERNAL_URL` on the Vercel project (or a public
+  `NEXT_PUBLIC_API_URL`), set `CORS_ORIGINS=https://renderflowapp.vercel.app`
+  on the API, redeploy both.
+- **Acceptance criteria:** `/api/v1/health/live` and `/health/ready` through the
+  web origin return 200 with a nonempty probe report; registration and login
+  complete in the browser.
+- **Effort:** ~1 hour (configuration, no code).
+
+### RF-02 — Propagate heartbeat loss into generation work (AUD-09)
+
+- **Problem:** `HeartbeatHandle.lost` is detected but never consumed by
+  `handleGenerationJob`. A worker that lost its lease keeps rendering.
+- **Evidence:** `MASTER_AUDIT.md` AUD-09; `libs/jobs`, content/media workers.
+- **Impact:** a reaper can requeue a job while the old worker still writes
+  checkpoints and can settle credits twice.
+- **Fix plan:** thread an abort signal from the heartbeat handle into `runJob`,
+  make provider calls signal-aware, and stop work on lease loss.
+- **Acceptance criteria:** chaos test revokes the lease mid-`IMAGE`; the old
+  worker stops before checkpoint write; the resumed job settles exactly one
+  capture and zero refunds; no ledger drift.
+- **Effort:** ~4 hours + regression test.
+
+### RF-03 — Record post authorship and forbid self-approval (AUD-22)
+
+- **Problem:** `posts` has `approvedBy` but no `createdBy`; an OWNER can
+  approve their own post.
+- **Evidence:** `MASTER_AUDIT.md` AUD-22; `SECURITY_AUDIT.md §2`.
+- **Impact:** breaks the four-eyes control the approval step is supposed to provide.
+- **Fix plan:** new Drizzle migration adding `createdBy`; populate on create;
+  reject approval when `approvedBy === createdBy` (decide explicitly how legacy
+  null authors are treated).
+- **Acceptance criteria:** integration tests cover create→approve by different
+  users (200), same user (403), and legacy null author; no merged migration is
+  edited in place.
+- **Effort:** ~4 hours.
+
+### RF-04 — Route the next stage after `SCRIPT` (AUD-23)
+
+- **Problem:** `job.stage_completed` routes from the _completed_ stage; the
+  `SCRIPT` event is routed back to `content`, which answers `HANDED_OFF`
+  without queueing `IMAGE`.
+- **Evidence:** `MASTER_AUDIT.md` AUD-23; `libs/jobs`, `libs/outbox`, `libs/common`.
+- **Impact:** generation can stall after the caption with credits still reserved.
+- **Fix plan:** emit and route the _next_ stage, with one source of truth for
+  stage succession.
+- **Acceptance criteria:** relay→queue integration test drives `SCRIPT` through
+  to `IMAGE`, `DONE`, one capture, zero stranded reservations.
+- **Effort:** ~4 hours.
+
+### RF-05 — Guard all publisher writes by lease owner (AUD-24)
+
+- **Problem:** only the initial publish claim is `worker_id`-guarded; later
+  lease and terminal-status writes are not.
+- **Evidence:** `MASTER_AUDIT.md` AUD-24; `libs/social/src/processor.ts`, `publisher.ts`.
+- **Impact:** a stale worker can overwrite a newer worker's lease or terminal
+  status and publish twice.
+- **Fix plan:** thread `workerId` through every post-claim update and add
+  `WHERE worker_id = :workerId` predicates.
+- **Acceptance criteria:** two-worker concurrency test on one publish job yields
+  exactly one external post, one terminal status, no stale overwrite.
+- **Effort:** ~3 hours.
+
+### RF-06 — Make outbox job IDs collision-free (AUD-28)
+
+- **Problem:** the BullMQ job ID is derived from an insufficiently unique
+  event identity; distinct outbox events sharing a dedupe key collapse.
+- **Evidence:** `MASTER_AUDIT.md` AUD-28; `libs/outbox`, `libs/queue`.
+- **Impact:** an event can be silently dropped, leaving generation or publish
+  state stranded.
+- **Fix plan:** include the outbox event ID (and attempt) in the deterministic
+  job ID; dedupe by event ID, not by a coarse business key.
+- **Acceptance criteria:** two events with the same business key but different
+  event IDs produce two queued jobs; duplicate delivery of the _same_ event
+  still produces one job and one charge.
+- **Effort:** ~3 hours.
+
+### RF-07 — Pin `credits.refunded` message semantics (AUD-29)
+
+- **Problem:** terminal no-op handling of `credits.refunded` is not covered by
+  tests; a repeated message can poison a queue.
+- **Evidence:** `MASTER_AUDIT.md` AUD-29; `libs/jobs`, workers.
+- **Impact:** duplicate refund messages can loop forever or mask a real failure.
+- **Fix plan:** define ack/no-op semantics for already-settled jobs and add a
+  poison-message regression test.
+- **Acceptance criteria:** replaying the same event three times yields one
+  refund, three acks, no DLQ growth; malformed events are acked or dead-lettered
+  per a documented rule.
+- **Effort:** ~2 hours.
+
+### RF-08 — Real publish adapter and OAuth (AUD-02, AUD-04, ARCH-07)
+
+- **Problem:** no real LinkedIn/Instagram adapter and no authorization-code
+  flow; `POST /social-accounts` accepts a caller-supplied token. `SOCIAL_PROVIDER=real`
+  throws at boot (`libs/social/src/runtime.ts:214-219`), so production fails closed.
+- **Evidence:** `MASTER_AUDIT.md` AUD-02/04; `KNOWN_LIMITATIONS.md §1–2`.
+- **Impact:** no post can actually reach a social platform.
+- **Fix plan:** implement `SocialAdapter` for the target platforms, add OAuth
+  authorize/callback with state and PKCE, keep AES-256-GCM token encryption,
+  then remove the boot guard. Fix `.env.example` so it does not advertise a
+  partially real mode that cannot start (DEPLOY-11).
+- **Acceptance criteria:** a real sandbox account connects, publishes, and
+  refreshes an expired token; a killed worker does not double-post; tokens are
+  never returned by the API.
+- **Blocked on:** platform app credentials. **Effort:** ~16h + review.
+
+### RF-09 — Finish rate-limit hardening (SEC-02/03, ARCH-04, DEPLOY-04/05)
+
+- **Problem:** the Redis store and `TRUST_PROXY` parsing now exist, but the
+  deployed blueprint still sets `RATE_LIMIT_STORE=memory` and `TRUST_PROXY=1`
+  without an allow-list, and the Redis store allows traffic when Redis is down.
+- **Evidence:** `rate-limit.module.ts:36-46`, `rate-limit.store.redis.ts:25-28`,
+  `apps/api/src/main.ts:57-73`, `render.yaml:23-24,38-41`.
+- **Impact:** brute-force and generation-abuse limits are bypassable in the
+  live deployment and during a Redis outage.
+- **Fix plan:** switch the blueprint to `redis`, use a trusted-proxy CIDR list,
+  assert the API is not directly reachable, and choose/document a fail-closed
+  posture for auth routes when Redis is unavailable.
+- **Acceptance criteria:** a two-replica test enforces one shared limit;
+  spoofed `X-Forwarded-For` from an untrusted socket cannot reset a counter;
+  Redis outage behaviour is covered by a test and stated in `SECURITY.md`.
+- **Effort:** ~3 hours + deployment change.
+
+### RF-10 — Enable real email in the live demo (SEC-04, DEPLOY-01)
+
+- **Problem:** Resend and MailHog transports are implemented, but the Render
+  blueprint sets `EMAIL_PROVIDER=none`, so password-reset and verification mail
+  are silently dropped.
+- **Evidence:** `libs/email/src/email.ts:186-244`, `render.yaml:42-43`.
+- **Impact:** account recovery does not work for real users of the demo.
+- **Fix plan:** configure `RESEND_API_KEY` and `EMAIL_PROVIDER=resend` in the
+  deployed service; keep `none` only where the product explicitly disables
+  email; document the verified sender domain.
+- **Acceptance criteria:** reset and verification mail arrive in a real inbox;
+  one-shot tokens still expire and revoke sessions; no secret is committed.
+- **Blocked on:** Resend key and verified domain.
+
+### RF-11 — Finish alert delivery and observability evidence (ARCH-03, AUD-36/37, OPS-01)
+
+- **Problem:** worker `/metrics` servers and Alertmanager now exist locally,
+  but Alertmanager is profile-gated, uses a placeholder webhook, is absent from
+  Render/Railway, and the Redis scrape target is not an exporter. No panel or
+  alert has been observed rendering.
+- **Evidence:** `libs/observability/src/metrics-server.ts:33-83`,
+  `docker-compose.yml:267-288`, `infra/prometheus/prometheus.yml`,
+  `render.yaml:70-71`.
+- **Impact:** alerts fire silently in the deployed stack; Redis metrics are
+  missing; `TargetDown` can still be a false positive.
+- **Fix plan:** deploy a receiver with a real secret, add `redis_exporter`,
+  set unique `METRICS_PORT` per process in every environment, and capture proof
+  of one rendered panel and one delivered test alert.
+- **Acceptance criteria:** all scrape targets UP, a test alert reaches its
+  receiver, one Grafana panel renders, and the evidence is linked from `OPS.md`.
+- **Effort:** ~4 hours + credentials.
+
+### RF-12 — Make the documented coverage gates real (AUD-06)
+
+- **Problem:** the spec requires ≥95% for credits/state machines and ≥80%
+  overall, but the enforced Jest thresholds are lower and no merged report exists.
+- **Evidence:** `MASTER_AUDIT.md` AUD-06; `PROJECT.md §13.6`; Jest configs.
+- **Impact:** a green build does not prove the credit invariants are protected.
+- **Fix plan:** either raise the gates with a merged coverage report, or amend
+  `PROJECT.md` with an explicit, justified floor — never leave the two
+  disagreeing.
+- **Acceptance criteria:** CI fails when the documented threshold drops below
+  the enforced one; credits and state-machine files are in the enforced set.
+- **Effort:** ~3 hours.
+
+### RF-13 — Lock down deployment configuration (DEPLOY-03/06/07/09/10)
+
+- **Problem:** the public blueprint exposes Redis to `0.0.0.0/0`, checks only
+  `/health/live` while the docs claim `/health/ready` gates traffic, omits
+  `analytics-worker` from Railway, ships Grafana `admin/admin`, and contains
+  placeholder S3/Slack credentials.
+- **Evidence:** `render.yaml:83-90,104`, `railway.toml`, `docker-compose.yml:313-324`,
+  `render.yaml:54-67`.
+- **Impact:** queue data and rate-limit counters are internet-reachable; an
+  instance with a dead dependency can receive traffic; metrics sync never runs
+  on Railway; placeholder credentials make uploads and alerts inert.
+- **Fix plan:** make Redis internal/credentialed, use `/health/ready` as the
+  traffic gate (with `/health/live` for liveness), add the missing worker to
+  Railway, require Grafana credentials from the environment, and replace or
+  remove placeholder credentials with checked-in docs that state they are
+  required.
+- **Acceptance criteria:** no `0.0.0.0/0` on Redis; both deployment manifests
+  list the same services; a health probe failure removes the instance from
+  rotation; an upload and a test alert succeed with real credentials.
+- **Effort:** ~4 hours + provider values.
+
+### RF-14 — Schedule and verify backups (ARCH-09, DEPLOY-08)
+
+- **Problem:** `scripts/backup-to-s3.sh` and the CI restore drill exist, but no
+  scheduler runs backups in any deployment; the docs describe Neon backups
+  while the Render blueprint provisions Render Postgres.
+- **Evidence:** `scripts/backup-to-s3.sh`, `ci.yml:60-72,166-174`,
+  `docs/backup-restore.md:7-13`, `render.yaml:77-80`.
+- **Impact:** no tested recovery point for the deployed database.
+- **Fix plan:** pick the actual production database, add a scheduled job that
+  dumps to S3 with 7-day retention, and reconcile `docs/backup-restore.md`
+  with the deployed service.
+- **Acceptance criteria:** a scheduled backup completes and restores into a
+  scratch database; RPO is stated in `OPERATIONS.md` and matches the manifest.
+- **Effort:** ~3 hours.
+
+---
+
+## 4. Ordered work queue (issue-first sequence)
+
+Follow `AGENTS.md` §2: one phase at a time, previous DoD green before starting
+the next issue.
+
+1. **RF-01, RF-13** — restore the live demo and close the exposed deployment
+   configuration (config-only, highest risk reduction per hour).
+2. **RF-02, RF-03, RF-04, RF-05, RF-06, RF-07** — six P1 correctness defects
+   that block the production claim.
+3. **RF-09, RF-10** — security and account-recovery controls in the live stack.
+4. **RF-08** — real publish + OAuth (start as soon as credentials exist; it is
+   the longest lead item); then real AI/email/S3 verification (AUD-05) and a
+   billing non-goal decision (DEPLOY-02).
+5. **RF-11, RF-14, OPS-01, OPS-02** — infrastructure evidence: compose boot,
+   panels, alerts, load/soak and a real backup/restore drill.
+6. **RF-12** — align the gates with the spec, then re-run the full matrix.
+7. Remaining P2/P3 items from §2.6 and §2.8, the documentation contradictions
+   from §2.8.1, and the Phase 10 polish items.
+
+**Exit criterion for "production ready":** every gate in
+`PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
+green tests.
+
+---
+
+## 5. Closed records (kept for traceability)
+
+| ID                                | Closed by                                                                |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| AUD-01, AUD-03                    | Production fail-fast guards for mock AI/analytics providers              |
+| AUD-07, AUD-15, AUD-39            | Stray temp file removed; migration gap documented; audit docs reconciled |
+| AUD-16                            | Relative `/api/v1` base URL crash fixed (`c0d015f`)                      |
+| AUD-17, AUD-34                    | SSE lifecycle and `CANCELLED` terminal state fixed with regression tests |
+| AUD-18                            | Schedule/cancel writes `SCHEDULED`/`APPROVED` atomically                 |
+| AUD-19                            | Ledger pagination `offset` passed through                                |
+| AUD-20, AUD-21                    | Sign-out rejection handled; 402 is non-retryable                         |
+| AUD-25, AUD-31                    | Verified non-defects: token encryption, `done` reconciliation            |
+| AUD-35                            | Pre-deploy script passes `bash -n`                                       |
+| SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                |
+| SEC-05                            | Magic-byte MIME verification on upload                                   |
+| SEC-06                            | Refresh-token family revocation on reuse                                 |
+| SEC-07 / SEC-08 / SEC-09 / SEC-10 | CSP, digest pinning, Dependabot, Bull Board admin auth                   |
+| ARCH-02 / ARCH-05 / ARCH-08       | Worker metrics servers, notifications consumer, publish replay endpoint  |
+| Phase 11                          | Festival marketing generator shipped on the existing pipeline            |
+
+---
+
+## 6. How to add an issue (rule)
+
+1. Add a row to §2 with a stable ID (reuse `AUD-*`/`SEC-*`/`ARCH-*` when the
+   issue already has one).
+2. For P0/P1, add a detail card in §3 using the exact headings
+   **Problem / Evidence / Impact / Fix plan / Acceptance criteria**.
+3. Only then open a branch. Update the status to ✅ FIXED in the same commit
+   that lands the regression test, and update the older linked design doc so
+   the two no longer disagree.
+4. If the spec must change, change `PROJECT.md` in the same commit and note the
+   assumption in the commit message.
