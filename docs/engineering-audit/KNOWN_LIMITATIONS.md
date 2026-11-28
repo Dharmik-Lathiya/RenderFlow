@@ -2,6 +2,8 @@
 
 > Honest list of what is missing, unverified, or only partially working.
 > Updated 2026-11-20. Status labels match `MASTER_AUDIT.md`.
+> Reconciled 2026-11-28 with the consolidated issue register; items listed as
+> fixed below are implemented and tested, not merely planned.
 
 ## Production blockers
 
@@ -15,28 +17,28 @@
    ElevenLabs, Resend/SMTP, S3, Instagram Graph, or billing credentials were
    available. Interfaces and mock adapters are tested; live request/response
    handling is not.
-4. **Self-approval by OWNER (AUD-22).** Posts do not record a creator. An OWNER
-   can create and approve the same post.
-5. **Content→media handoff can stall (AUD-23).** Completed-stage routing can
-   return `HANDED_OFF` after `SCRIPT` without queueing the `IMAGE` stage.
-6. **Publisher lease ownership after claim (AUD-24).** Several post-claim writes
-   are not guarded by `worker_id`, allowing a stale worker to overwrite a newer
-   worker's lease or terminal status.
-7. **Live deployment has no configured API host.** The pushed login fix is
-   present in the live bundle (`relative.invalid` is served), but
+4. **Live deployment has no configured API host (RF-LIVE-01).** The pushed login
+   fix is present in the live bundle (`relative.invalid` is served), but
    `https://renderflowapp.vercel.app/api/v1/health/live` returns 404. Until
    `API_INTERNAL_URL` is set on the web deployment, the rewritten `/api/v1`
    path has nowhere to go and sign-in still cannot succeed.
 
+AUD-22, AUD-23 and AUD-24 are **FIXED** and are no longer blockers: migration
+0018 records `posts.created_by` (author approval refused with 403; legacy NULL
+authors allowed and logged), `job.stage_completed` carries `nextStage` and the
+relay routes by it, and post-claim publisher writes are guarded by `PUBLISHING`
+plus `worker_id` so stale workers emit no events.
+
 ## Reliability / correctness gaps
 
-- Heartbeat loss is detected but not propagated into generation work (AUD-09).
-- Deterministic BullMQ job IDs may collapse distinct outbox events (AUD-28).
-- `credits.refunded` queue-message semantics are not fully pinned by tests (AUD-29).
-- A regenerated job id can leave the UI watching stale state (AUD-30); `done`
-  reconciliation is not uniform (AUD-31).
-- The Generate idempotency key may suppress a legitimate second generation
-  (AUD-32); polling/upload aborts are not consistently guarded (AUD-33).
+- AUD-09, AUD-28 and AUD-29 are **FIXED**: confirmed lease loss aborts generation
+  work with `JOB_LEASE_LOST` (no stale refund, retry, checkpoint or rethrow),
+  BullMQ job IDs use the outbox row id so distinct events queue separately while
+  duplicate delivery dedupes, and `credits.refunded` is acked in place with
+  `NO_QUEUE_EVENTS` preventing redundant pushes.
+- AUD-30/32/33 are **FIXED**: regenerated job ids reset progress state, the
+  Generate idempotency key is intent-bound, and polling/upload aborts are
+  guarded. AUD-31 was verified as a non-defect (no `done` reconciliation issue).
 - Jest leaves open handles in unit and integration runs (AUD-08/AUD-40).
 - Shutdown drain ordering is unverified (AUD-38).
 
@@ -51,9 +53,9 @@
 - `next dev` hydration fails locally because the HMR websocket handshake returns
   `net::ERR_INVALID_HTTP_RESPONSE`; E2E was run against the built standalone web
   server instead.
-- Pre-deploy script shell defect (AUD-35), Prometheus Redis scrape target is not
-  an exporter (AUD-36), and `METRICS_PORT` collisions require manual per-process
-  overrides locally (AUD-37).
+- The pre-deploy script defect (AUD-35) is **FIXED**; Prometheus Redis scrape
+  target is not an exporter (AUD-36) and `METRICS_PORT` collisions require manual
+  per-process overrides locally (AUD-37).
 - No k6 load results, queue-drain timing, same-minute publish burst test, p95
   latency, or Grafana panel/alert-receiver verification was produced.
 
@@ -64,11 +66,20 @@
 - Several direct `process.env` reads bypass the validated config boundary
   (AUD-11/AUD-26).
 - `JWT_REFRESH_SECRET` is required but unused (AUD-14/AUD-27).
-- `brands.colors` default drift needs a new migration (AUD-12).
-- `JobsService.isSettled()` is not scoped in the helper itself (AUD-13/AUD-28 in
-  `SECURITY_AUDIT.md`).
+- AUD-12 and AUD-13 are **FIXED**: migration 0017 defaults `brands.colors` to
+  `'[]'::jsonb`, and `JobsService.isSettled()` enforces workspace scope in the
+  helper itself.
+- `POST /auth/logout` is now throttled via `LOGOUT_IP` (AUD-10 FIXED).
+- DEPLOY-03/04/06/07/09/10/11/12 are **FIXED in config**: Render Redis
+  `ipAllowList` is empty, the shared rate-limit store is used, Render/Railway
+  check `/health/ready`, Railway includes `analytics-worker`, Grafana credentials
+  and the Slack webhook are required from the environment, Render S3 credentials
+  are `sync:false`, and CI pins Node via `.node-version`. DEPLOY-08 is PARTIAL:
+  the docs are reconciled (Neon for the Railway demo vs Render Postgres), but no
+  scheduled backup exists and no restore drill has been observed.
 - The demo document references `https://api-production.up.railway.app/api/v1`,
-  which has not been verified with `/health/ready`.
+  which has not been verified with `/health/ready`; the live web origin in
+  RF-LIVE-01 remains unverified.
 
 ## What is explicitly _not_ a limitation
 

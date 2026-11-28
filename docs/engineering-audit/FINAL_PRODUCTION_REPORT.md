@@ -1,6 +1,7 @@
 # Final Production Report — RenderFlow
 
 **Date:** 2026-11-20
+**Status reconciled:** 2026-11-28 with the consolidated issue register (see §2).
 **Decision:** **NOT PRODUCTION READY**
 
 ## 1. Scope
@@ -52,6 +53,21 @@ MASTER_AUDIT,FEATURE_INVENTORY,USER_FLOW_TESTS,SECURITY_AUDIT,PERFORMANCE_AUDIT,
 PRODUCTION_READINESS,KNOWN_LIMITATIONS,FINAL_PRODUCTION_REPORT}.md`, plus
 corrections to `PROJECT.md` and `.env.example`.
 
+### Reconciliation with the consolidated issue register
+
+The following findings are **FIXED** in code with tests and are no longer open:
+AUD-09 (confirmed lease loss aborts generation work with `JOB_LEASE_LOST`;
+heartbeat starts after claim, stops before release, and a stale worker does not
+refund, retry, checkpoint or rethrow), AUD-10 (`LOGOUT_IP`), AUD-12 (migration
+0017 `'[]'::jsonb` colors default), AUD-13 (workspace-scoped `isSettled`),
+AUD-22 (migration 0018 `posts.created_by`, author approval refused with 403,
+legacy NULL authors allowed and logged), AUD-23 (`nextStage` routing), AUD-24
+(`PUBLISHING` + `worker_id` guarded publisher writes), AUD-28 (BullMQ job IDs
+from the outbox row id) and AUD-29 (`credits.refunded` acked in place with
+`NO_QUEUE_EVENTS`). DEPLOY-03/04/06/07/09/10/11/12 are FIXED in config;
+DEPLOY-08 is PARTIAL: the docs are reconciled (Neon for the Railway demo vs Render
+Postgres), but no scheduled backup exists and no restore drill has been observed.
+
 ## 3. Verification evidence
 
 Two consecutive full passes were executed against the same working tree.
@@ -90,13 +106,16 @@ Production readiness is blocked by factors the local test matrix cannot fix:
 
 1. No real social publish adapter and no OAuth authorization-code flow.
 2. No real AI, email, S3, or billing verification with credentials.
-3. Open P1 defects: heartbeat loss propagation (AUD-09), OWNER self-approval
-   (AUD-22), content→media handoff (AUD-23), publisher lease ownership
-   (AUD-24), and outbox/refund message semantics (AUD-28/AUD-29).
+3. The earlier P1 defects (AUD-09, AUD-22, AUD-23, AUD-24, AUD-28, AUD-29) are
+   FIXED and must be re-verified in the final matrix; they no longer block by
+   themselves.
 4. Live Vercel deployment serves the fixed client bundle but still returns 404
-   for `/api/v1/health/live`; the API host is not configured for the web rewrite.
+   for `/api/v1/health/live`; the API host is not configured for the web rewrite
+   (RF-LIVE-01 remains blocked/unverified).
 5. Docker Compose, image builds, Grafana rendering, alert delivery, load/soak
-   tests, and the documented coverage gates were not verified/enforced.
+   tests, external pentest/WAF, a real backup/restore drill, and the documented
+   coverage gates were not verified/enforced; DEPLOY-08 is PARTIAL (docs
+   reconciled, but no scheduled backup or observed restore drill).
 
 See `PRODUCTION_READINESS.md` and `KNOWN_LIMITATIONS.md` for the complete list
 and the ordered remediation plan.
@@ -106,6 +125,9 @@ and the ordered remediation plan.
 The safest deployment posture today is to keep production mock providers
 disabled, which means the publisher will refuse to start. This is intentional:
 the previous behavior could mark posts published without posting them. The next
-engineering milestone should be real publish adapters plus OAuth, followed by
-AUD-09/22/23/24/28/29 and real provider verification. After those land, re-run
-the same matrix and require external evidence before changing the decision.
+engineering milestone should be the live API origin (RF-LIVE-01) and real publish
+adapters plus OAuth, followed by real provider verification, pentest/WAF, load
+evidence and a backup/restore drill (DEPLOY-08 is PARTIAL: docs reconciled,
+scheduling and the drill are still missing). The correctness
+fixes (AUD-09/22/23/24/28/29) are already in place and should be re-verified in
+the final matrix. Require external evidence before changing the decision.

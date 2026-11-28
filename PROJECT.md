@@ -1037,6 +1037,13 @@ Decisions worth carrying forward:
   declared dead, reclaimed, and then woke up cannot extend a lease it no longer
   holds. Without that guard the zombie and the new owner both believe they have
   the job and the reaper can never reclaim it again.
+- **Confirmed lease loss aborts generation work.** Only a guarded renewal that
+  returns `false` raises `JOB_LEASE_LOST`; a transient database error is not
+  evidence of takeover and is retried on the next tick. The abort signal is
+  checked before and inside checkpoint writes and before capture, so a stale
+  worker cannot checkpoint an artefact or settle credits after the reaper has
+  handed the job to a new owner. The worker handler acks that outcome without
+  refunding or retrying, because the new owner still holds the reservation.
 - **The lease is taken AFTER the cheap checks, and only then.** A worker handed
   a job whose next stage it does not own must not bump the attempt counter — a
   healthy two-worker setup would exhaust a three-attempt budget in a minute and

@@ -3,27 +3,30 @@
 > Read-only verification against the current working tree, 2026-11-20.
 > Statuses use **FIXED**, **OPEN**, **MITIGATED**, or **BLOCKED** and map to the
 > issue IDs in `MASTER_AUDIT.md`.
+> Statuses reconciled 2026-11-28 with the consolidated issue register: AUD-09,
+> AUD-10, AUD-12, AUD-13, AUD-22, AUD-23, AUD-24, AUD-28 and AUD-29 are FIXED.
 
 ## 1. Summary
 
-| Area                            | Status           | Notes                                                                                          |
-| ------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------- |
-| Password hashing / auth cookies | PASS             | argon2, httpOnly SameSite cookies, CSRF header on writes; covered by `auth.spec.ts`            |
-| Workspace tenancy               | PASS with caveat | `WorkspaceAccessService.scope()` is the choke point; every **new** endpoint still needs review |
-| Credit mutation boundary        | PASS             | Only `libs/credits` writes wallets/ledger; constraints and guarded transactions tested         |
-| Provider mode safety            | MITIGATED        | Mock AI/social in production now fails at boot; real social publishing still absent            |
-| Social token encryption at rest | PASS             | AES-256-GCM; tokens omitted from API responses                                                 |
-| OAuth / real platform publish   | BLOCKED          | No authorization-code flow, no real publish adapter; needs platform credentials                |
-| Approval separation             | OPEN             | Role-gated, but OWNER can create and approve the same post; no `posts.created_by`              |
-| Publisher lease ownership       | OPEN             | Post-claim writes are not all guarded by `worker_id`                                           |
-| Public logout rate limiting     | OPEN             | `@Public()`, state-changing, no `@RateLimit` or config rule                                    |
-| Config boundary                 | OPEN             | Several direct `process.env` reads remain outside validated config                             |
-| Required-but-unused JWT secret  | OPEN             | `JWT_REFRESH_SECRET` is validated but refresh tokens are opaque hashes                         |
-| Coverage gates                  | OPEN             | Documented 95% credits/state-machine gate is not enforced                                      |
+| Area                            | Status           | Notes                                                                                                                                          |
+| ------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Password hashing / auth cookies | PASS             | argon2, httpOnly SameSite cookies, CSRF header on writes; covered by `auth.spec.ts`                                                            |
+| Workspace tenancy               | PASS with caveat | `WorkspaceAccessService.scope()` is the choke point; `isSettled` is workspace-scoped (AUD-13 FIXED); every **new** endpoint still needs review |
+| Credit mutation boundary        | PASS             | Only `libs/credits` writes wallets/ledger; constraints and guarded transactions tested                                                         |
+| Provider mode safety            | MITIGATED        | Mock AI/social in production now fails at boot; real social publishing still absent                                                            |
+| Social token encryption at rest | PASS             | AES-256-GCM; tokens omitted from API responses                                                                                                 |
+| OAuth / real platform publish   | BLOCKED          | No authorization-code flow, no real publish adapter; needs platform credentials                                                                |
+| Approval separation             | FIXED            | `posts.created_by` added by migration 0018; author cannot approve their own post (AUD-22)                                                      |
+| Publisher lease ownership       | FIXED            | Post-claim writes guarded by `status=PUBLISHING` and `worker_id` (AUD-24)                                                                      |
+| Public logout rate limiting     | FIXED            | `@Public()` logout is throttled by the config-driven `LOGOUT_IP` rule (AUD-10)                                                                 |
+| Config boundary                 | OPEN             | Several direct `process.env` reads remain outside validated config                                                                             |
+| Required-but-unused JWT secret  | OPEN             | `JWT_REFRESH_SECRET` is validated but refresh tokens are opaque hashes                                                                         |
+| Coverage gates                  | OPEN             | Documented 95% credits/state-machine gate is not enforced                                                                                      |
 
-**Production decision impact:** the open P1 items (approval self-review,
-publisher lease ownership, missing real publish path) keep the system
-**NOT PRODUCTION READY** even though the locally runnable tests pass.
+**Production decision impact:** the missing real publish path and OAuth, the
+unverified live API origin (RF-LIVE-01), and unverified external controls keep the
+system **NOT PRODUCTION READY** even though the locally runnable tests pass and
+the former P1 items above are fixed.
 
 ## 2. Findings and evidence
 
@@ -39,34 +42,22 @@ publish modes until a real adapter exists. Regression tests:
 The publisher guard is a mitigation, not an implementation: a production
 deployment fails fast rather than falsely reporting publication.
 
-### OPEN (P1) — self-approval by OWNER
+### FIXED (P1) — self-approval by OWNER (AUD-22)
 
-- `libs/db/src/schema.ts:951-953` records `campaigns.createdBy`; `posts` has no
-  creator column (`libs/db/src/schema.ts:988-1011`) but does have `approvedBy`.
-- `apps/api/src/workspaces/studio.service.ts:436-453` creates a post without a
-  creator, and `approvePost` only checks the `APPROVER` capability
-  (`studio.service.ts:506-541`).
-- `apps/api/src/workspaces/workspaces.service.ts:75-82,96-111` gives OWNER both
-  write and approve capabilities.
+`posts.created_by` was added by migration 0018 with a backfill. Post creation
+records the author, and `approvePost` now refuses approval by the author with
+403 `FORBIDDEN`. Legacy rows with a NULL author remain approvable and the case is
+logged, so historical posts are not stranded. The role gate and audit trail
+remain in place; self-review is no longer possible on new posts.
 
-An OWNER can author and approve the same post, and authorship is not auditable.
-Fix: add `posts.created_by` in a **new** migration with backfill, set it on
-create, and reject `approver === creator` unless a product-approved override is
-explicitly accepted.
+### FIXED (P1) — publisher lease ownership (AUD-24)
 
-### OPEN (P1) — publisher lease ownership
-
-The claim is correctly guarded with `SELECT ... FOR UPDATE SKIP LOCKED` and
-lease/status predicates (`libs/social/src/publisher.ts:112-157`). Subsequent
-writes are not: release (`libs/social/src/processor.ts:200-215`, line 214),
-reclaim (`:489-502`, line 495), heartbeat (`:521-541`, line 530), failure update
-(`libs/social/src/publisher.ts:275-286`, line 286), and `markPublished`
-(`:307-326`, line 325) all filter by job ID only. A stale worker can therefore
-extend or clear another worker's lease and overwrite terminal status. Generation
-leases show the required pattern at `libs/jobs/src/lease.ts:188-196`.
-
-Fix: thread `workerId` into every post-claim write and guard on
-`status='PUBLISHING' AND worker_id=…`; stop the heartbeat on zero affected rows.
+The claim remains guarded with `SELECT ... FOR UPDATE SKIP LOCKED` and
+lease/status predicates. Every post-claim write — release, reclaim, heartbeat,
+failure update and `markPublished` — is now additionally guarded by
+`status='PUBLISHING' AND worker_id=…`. A stale worker whose guard affects zero
+rows emits no events, stops its heartbeat and does not advance the post or
+overwrite terminal status.
 
 ### PASS — social token encryption
 
@@ -85,17 +76,12 @@ accepts it directly (`publishing.controller.ts:109-113`). There is no
 authorization-code exchange. Combined with the missing real publish adapter,
 real platform publishing cannot be verified without credentials and adapter work.
 
-### OPEN (P2) — public logout is unthrottled
+### FIXED (P2) — public logout rate limiting (AUD-10)
 
-`POST /auth/logout` is `@Public()` with no `@RateLimit`
-(`apps/api/src/auth/auth.controller.ts:117-128`), unlike neighbouring public
-auth routes (`:65,85-90,107,178,195,206`). No logout rule exists in
-`apps/api/src/ratelimit/rate-limit.config.ts:12-50,76-92`. Impact is bounded to
-the presented refresh token (`auth.service.ts:320-331`), but it contradicts the
-controller's stated rule (`auth.controller.ts:42-46`).
-
-Fix: add `RATE_LIMIT_LOGOUT_IP` to validated config and apply
-`@RateLimit({ scope: 'ip' })`.
+`POST /auth/logout` is still `@Public()` and state-changing, but it now carries
+`@RateLimit({ scope: 'ip' })` backed by the config-driven `LOGOUT_IP` rule
+(`RATE_LIMIT_LOGOUT_IP`). It no longer stands out from the neighbouring public
+auth routes as an unthrottled write.
 
 ### OPEN (P2) — config boundary leaks
 
@@ -133,12 +119,10 @@ for credits). CI runs both commands but produces no merged report that enforces
 the documented gates. Either merge LCOV data and enforce per-path gates or amend
 the spec.
 
-### OPEN (P3, latent) — unscoped settlement helper
+### FIXED (P3, latent) — unscoped settlement helper (AUD-13)
 
-`JobsService.isSettled(jobId)` queries only by job ID
-(`apps/api/src/jobs/jobs.service.ts:155-164`). The SSE caller authorizes first
-(`jobs.controller.ts:87,112-123`), so no exploit exists today, but the helper is
-unsafe to reuse. Push workspace/user scope into the query itself.
+`JobsService.isSettled(jobId)` now enforces workspace scope in the helper itself,
+in addition to the SSE caller's authorization, so it is safe to reuse.
 
 ## 3. Verification performed
 

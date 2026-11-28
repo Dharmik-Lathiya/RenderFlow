@@ -4,57 +4,62 @@ Audited at commit `3334958`. This inventory is derived from the actual Nest cont
 
 API routes below include the global prefix `/api/v1` unless marked unversioned.
 
+Statuses reconciled 2026-11-28 with the consolidated issue register: AUD-09,
+AUD-10, AUD-12, AUD-13, AUD-22, AUD-23, AUD-24, AUD-28 and AUD-29 are FIXED, as
+are DEPLOY-03/04/06/07/09/10/11/12 in config; DEPLOY-08 and RF-LIVE-01 remain
+unresolved.
+
 ## 1. Platform capabilities
 
-| Capability           | Implementation             | Status                                 | Evidence / notes                                                                           |
-| -------------------- | -------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Modular monolith API | `apps/api`, domain modules | Implemented                            | 21 workspaces, `pnpm build` passes                                                         |
-| Content workers      | `apps/content-worker`      | Implemented                            | Caption/hashtag/plan/script stages with checkpoints                                        |
-| Media workers        | `apps/media-worker`        | Implemented                            | Image, TTS, and FFmpeg reel stages                                                         |
-| Publisher worker     | `apps/publisher-worker`    | Implemented with mock-only social path | Real publish adapters are not implemented; see AUD-02                                      |
-| Analytics worker     | `apps/analytics-worker`    | Implemented                            | Metrics sync with real Instagram adapter and deterministic mock; live verification blocked |
-| Outbox relay         | `apps/outbox-relay`        | Implemented                            | Transactional outbox → BullMQ                                                              |
-| Reaper               | `apps/reaper`              | Implemented                            | Stuck job recovery and reconciliation                                                      |
-| Credit ledger/wallet | `libs/credits`             | Implemented and heavily tested         | C1-C12 rules; spec asks for 95% credits / 80% overall, but the CI gate is 75%/70% (AUD-06) |
-| Job stage machine    | `libs/jobs`                | Implemented                            | Lease, heartbeat, checkpoints, retry/refund settlement                                     |
-| Queue/retry layer    | `libs/queue`               | Implemented                            | BullMQ factories and shared retry presets                                                  |
-| Object storage       | `libs/storage`             | Implemented                            | S3 adapter and traversal-safe keys; no in-repo storage provider mock                       |
-| Email                | `libs/email`               | Implemented                            | Resend and SMTP adapters plus deterministic dev mock                                       |
-| Observability        | `libs/observability`       | Implemented                            | Pino logger, metrics, shutdown hooks                                                       |
-| Typed API client     | `packages/api-client`      | Generated                              | Regenerated from OpenAPI, never hand-edited                                                |
+| Capability           | Implementation             | Status                                 | Evidence / notes                                                                                                                                                                 |
+| -------------------- | -------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modular monolith API | `apps/api`, domain modules | Implemented                            | 21 workspaces, `pnpm build` passes                                                                                                                                               |
+| Content workers      | `apps/content-worker`      | Implemented                            | Caption/hashtag/plan/script stages with checkpoints                                                                                                                              |
+| Media workers        | `apps/media-worker`        | Implemented                            | Image, TTS, and FFmpeg reel stages                                                                                                                                               |
+| Publisher worker     | `apps/publisher-worker`    | Implemented with mock-only social path | Real publish adapters are not implemented (AUD-02); post-claim writes are lease-guarded (AUD-24 FIXED)                                                                           |
+| Analytics worker     | `apps/analytics-worker`    | Implemented                            | Metrics sync with real Instagram adapter and deterministic mock; live verification blocked                                                                                       |
+| Outbox relay         | `apps/outbox-relay`        | Implemented                            | Transactional outbox → BullMQ                                                                                                                                                    |
+| Reaper               | `apps/reaper`              | Implemented                            | Stuck job recovery and reconciliation                                                                                                                                            |
+| Credit ledger/wallet | `libs/credits`             | Implemented and heavily tested         | C1-C12 rules; spec asks for 95% credits / 80% overall, but the CI gate is 75%/70% (AUD-06)                                                                                       |
+| Job stage machine    | `libs/jobs`                | Implemented                            | Lease, heartbeat, checkpoints, retry/refund settlement; lease-loss abort (AUD-09), `nextStage` handoff (AUD-23), outbox-row-ID job dedupe (AUD-28), in-place refund ack (AUD-29) |
+| Queue/retry layer    | `libs/queue`               | Implemented                            | BullMQ factories and shared retry presets                                                                                                                                        |
+| Object storage       | `libs/storage`             | Implemented                            | S3 adapter and traversal-safe keys; no in-repo storage provider mock                                                                                                             |
+| Email                | `libs/email`               | Implemented                            | Resend and SMTP adapters plus deterministic dev mock                                                                                                                             |
+| Observability        | `libs/observability`       | Implemented                            | Pino logger, metrics, shutdown hooks                                                                                                                                             |
+| Typed API client     | `packages/api-client`      | Generated                              | Regenerated from OpenAPI, never hand-edited                                                                                                                                      |
 
 ## 2. API endpoints by controller
 
 ### Auth and users
 
-| Feature                    | Routes                                                                                 | Status                                     |
-| -------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Register with signup bonus | `POST /auth/register`                                                                  | Implemented; integration-tested            |
-| Login/refresh/logout       | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all` | Implemented                                |
-| Current user               | `GET /auth/me`, `GET /me`                                                              | Implemented                                |
-| Email verification         | `POST /auth/verify-email`, `POST /auth/resend-verification`                            | Implemented with Resend/SMTP/mock adapters |
-| Password reset             | `POST /auth/forgot-password`, `POST /auth/reset-password`                              | Implemented                                |
+| Feature                    | Routes                                                                                 | Status                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Register with signup bonus | `POST /auth/register`                                                                  | Implemented; integration-tested                              |
+| Login/refresh/logout       | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all` | Implemented; logout throttled via `LOGOUT_IP` (AUD-10 FIXED) |
+| Current user               | `GET /auth/me`, `GET /me`                                                              | Implemented                                                  |
+| Email verification         | `POST /auth/verify-email`, `POST /auth/resend-verification`                            | Implemented with Resend/SMTP/mock adapters                   |
+| Password reset             | `POST /auth/forgot-password`, `POST /auth/reset-password`                              | Implemented                                                  |
 
 ### Workspaces, brands, campaigns, posts
 
-| Feature                 | Routes                                                                                                         | Status                                                     |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Workspaces              | `GET /workspaces`, `GET /workspaces/:id`                                                                       | Implemented                                                |
-| Members                 | `GET/POST /workspaces/:id/members`, `DELETE /workspaces/:id/members/:userId`                                   | Implemented                                                |
-| Brands                  | `GET/POST /brands`, `GET/PATCH/DELETE /brands/:id`                                                             | Implemented, workspace-scoped                              |
-| Campaign list for brand | `GET /brands/:id/campaigns`                                                                                    | Implemented                                                |
-| Campaigns               | `POST /campaigns`, `GET /campaigns/:id`, `GET /campaigns/:id/posts`                                            | Implemented; no generic update/delete route in this commit |
-| Posts                   | `GET/POST /posts`, `GET/PATCH /posts/:id`, `GET /posts/:id/assets`                                             | Implemented                                                |
-| Approval                | `POST /posts/:id/approve`                                                                                      | Implemented                                                |
-| Festival planning       | `GET /festival/occasions`, `GET /festival/templates`, `GET /festival/estimate`, `POST /campaigns/:id/festival` | Implemented                                                |
-| Assets                  | `POST /assets/uploads`, `POST /assets/:id/confirm`, `GET /assets/:id/download`, `DELETE /assets/:id`           | Implemented with presigned S3 flow                         |
+| Feature                 | Routes                                                                                                         | Status                                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Workspaces              | `GET /workspaces`, `GET /workspaces/:id`                                                                       | Implemented                                                                                                                      |
+| Members                 | `GET/POST /workspaces/:id/members`, `DELETE /workspaces/:id/members/:userId`                                   | Implemented                                                                                                                      |
+| Brands                  | `GET/POST /brands`, `GET/PATCH/DELETE /brands/:id`                                                             | Implemented, workspace-scoped; colors default `'[]'::jsonb` (migration 0017, AUD-12 FIXED)                                       |
+| Campaign list for brand | `GET /brands/:id/campaigns`                                                                                    | Implemented                                                                                                                      |
+| Campaigns               | `POST /campaigns`, `GET /campaigns/:id`, `GET /campaigns/:id/posts`                                            | Implemented; no generic update/delete route in this commit                                                                       |
+| Posts                   | `GET/POST /posts`, `GET/PATCH /posts/:id`, `GET /posts/:id/assets`                                             | Implemented                                                                                                                      |
+| Approval                | `POST /posts/:id/approve`                                                                                      | Implemented; authorship recorded (0018), author approval refused with 403, legacy NULL authors allowed and logged (AUD-22 FIXED) |
+| Festival planning       | `GET /festival/occasions`, `GET /festival/templates`, `GET /festival/estimate`, `POST /campaigns/:id/festival` | Implemented                                                                                                                      |
+| Assets                  | `POST /assets/uploads`, `POST /assets/:id/confirm`, `GET /assets/:id/download`, `DELETE /assets/:id`           | Implemented with presigned S3 flow                                                                                               |
 
 ### Generation and jobs
 
 | Feature               | Routes                       | Status                                                            |
 | --------------------- | ---------------------------- | ----------------------------------------------------------------- |
 | Create generation job | `POST /posts/:id/generate`   | Implemented; credits reserved transactionally with job/outbox row |
-| Job status            | `GET /jobs/:id`              | Implemented                                                       |
+| Job status            | `GET /jobs/:id`              | Implemented; `isSettled` workspace-scoped (AUD-13 FIXED)          |
 | Job progress stream   | `GET /jobs/:id/events` (SSE) | Implemented from durable checkpoints                              |
 
 ### Publishing and notifications
@@ -114,6 +119,11 @@ Actual App Router pages in `apps/web/src/app`:
 - Real social network publish adapters for LinkedIn, Instagram, Facebook, and WhatsApp.
 - Live provider verification for AI, SMTP/Resend, S3, Instagram Graph, and billing.
 - Docker Compose full-stack launch verification in this environment (no Docker daemon).
+- Live API origin for the deployed web rewrite (RF-LIVE-01 remains blocked/unverified).
+- Real backup schedule and restore drill; DEPLOY-08 is PARTIAL: the docs are
+  reconciled (Neon for the Railway demo vs Render Postgres), but no scheduled
+  backup exists and no restore drill has been observed.
+- External pentest, WAF, and k6 load/soak evidence (SEC-11/SEC-12, OPS-02).
 
 ## 7. Source references
 
