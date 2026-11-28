@@ -35,6 +35,8 @@ is concentrated in **real social/billing providers, live-origin configuration,
 and evidence that needs credentials or an external environment**: Redis outage
 posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
+§2.9 records eleven locally fixable real-time/live-update defects found on
+2026-11-28; RF-18 and RF-19 are the High-priority ones.
 
 ---
 
@@ -195,6 +197,26 @@ in §3. Attach a detail card in §3 before implementing any of them.
 The other contradictions (CON-03…CON-11) are already represented as fixed or
 partial statuses in §§2.3–2.4: the older design records must be updated in the
 same commit that closes the corresponding issue.
+
+### 2.9 Real-time live updates (2026-11-28 audit)
+
+These are concrete defects in the app's live-update paths, not missing provider
+credentials. Rows marked P1 have detail cards in §3 and must be implemented
+before the Medium/Low rows.
+
+| ID       | Issue                                                                                | Severity | Status  | Evidence                                                       |
+| -------- | ------------------------------------------------------------------------------------ | -------- | ------- | -------------------------------------------------------------- |
+| LIVE-001 | SSE timeout emits terminal `done`; web stops watching an unfinished job              | P1       | 🔴 OPEN | `jobs.controller.ts:113-135`, `job-progress.tsx:194-201`       |
+| LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | 🔴 OPEN | `jobs.controller.ts:113-144` (no `close`/`destroyed` check)    |
+| LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | 🔴 OPEN | `shell.tsx:59-64`, `dashboard.tsx:34`, `providers.tsx:105-111` |
+| LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | 🔴 OPEN | `post-editor.tsx:49-53,402-414`                                |
+| LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | 🔴 OPEN | `calendar.tsx:49-88`                                           |
+| LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | 🔴 OPEN | `admin-console.tsx:45-68`, `PROJECT.md:1360`                   |
+| LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | 🔴 OPEN | `analytics-overview.tsx:39-43`, `campaign-analytics.tsx:21-24` |
+| LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN | `dashboard.tsx:34-87`                                          |
+| LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | 🔴 OPEN | `job-progress.tsx:182-217`                                     |
+| LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | 🔴 OPEN | `jobs.controller.ts:137-140`, `job-progress.tsx:182-192`       |
+| LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN | `providers.tsx:104-111`, `test/harness.tsx:185-205`            |
 
 ---
 
@@ -532,6 +554,66 @@ the card is reviewed and the phase order is respected.
   resets use `truncateAll()` so they do not close the pool mid-suite. Both Jest
   configs exit cleanly with and without `--detectOpenHandles`.
 
+### RF-18 — Make SSE timeout and disconnect non-terminal (LIVE-001/LIVE-002)
+
+- **Problem:** the job event stream sends the same `done` event for a settled job
+  and for its own 120-second safety timeout. The web client treats every `done`
+  as terminal, closes `EventSource` and stops its fallback poll, so a long or
+  retried job that is still `PROCESSING` freezes in the UI forever. Separately,
+  the server only checks `response.writableEnded`; an abruptly abandoned
+  connection leaves the 250 ms DB-poll loop running until the deadline.
+- **Evidence:** `apps/api/src/jobs/jobs.controller.ts:23-26,110-144` sends
+  `done({ reason: 'timeout' })` before checking settlement and never listens for
+  `close`/`destroy`; `apps/web/src/app/posts/[postId]/job-progress.tsx:194-201`
+  calls `stopAll()` for every `done`. `SSE_MAX_MS = 120_000` is a hard-coded
+  timeout, contrary to the project's config rule. A single tick calls
+  `progress()` and `isSettled()` (`jobs.service.ts:204-225`), each of which
+  re-checks workspace access.
+- **Impact:** users can watch an unfinished generation appear stuck after two
+  minutes with no retry and no completion notice. Every reload or dropped mobile
+  connection can leave ~4 queries per 250 ms hitting Postgres for up to two
+  minutes, adding avoidable pool pressure under concurrency.
+- **Fix plan:** distinguish stream outcome from job outcome. Emit an explicit
+  non-terminal timeout event (or `done` with a typed `reason` the client checks)
+  and only close browser listeners for a terminal `status`. Move `SSE_MAX_MS`
+  and the poll interval into validated server config. Register `request`/`response`
+  `close` and check `response.destroyed` in the tick loop; set a `stopped` flag,
+  clear the pending timer, and send no frames after disconnect. Keep the existing
+  authorization-before-stream behaviour and durable checkpoint source.
+- **Acceptance criteria:**
+  - a fake-timer controller test proves an unfinished job emits a timeout
+    outcome without a terminal status and that the stream stops on settlement;
+  - a fake response that emits `close` proves no further `progress()`/`isSettled()`
+    calls occur;
+  - a hook test proves a timeout `done` leaves polling/EventSource alive and a
+    terminal `done` still stops both;
+  - no open-handle warning is introduced in unit or integration Jest.
+- **Effort:** ~3 hours.
+
+### RF-19 — Refresh credit balances at generation boundaries (LIVE-003)
+
+- **Problem:** generation reserves credits synchronously and captures/refunds in
+  the worker, but the shell, dashboard and post editor never refresh `['me']`
+  or `['credits']`. The sidebar can show the old available balance and zero
+  reserved after Generate, then keep showing reserved credits after settlement.
+- **Evidence:** `apps/api/src/jobs/jobs.service.ts:137-147` reserves before the
+  job starts; `libs/jobs/src/runner.ts:360-379,776-799` settles later;
+  `apps/web/src/components/shell.tsx:59-64` and
+  `apps/web/src/app/dashboard/dashboard.tsx:34` read `me` once;
+  `apps/web/src/app/posts/[postId]/post-editor.tsx:89-98` only stores the new
+  job id; `apps/web/src/lib/providers.tsx:105-111` disables focus refetch.
+- **Impact:** money-facing state is wrong until a manual reload, including the
+  “Running low” badge and the reserved-credit figure.
+- **Fix plan:** invalidate `['me']` and `['credits']` when generation is accepted
+  and again when `useJobProgress` observes a terminal status. Do not change any
+  credit-writing code; this is cache invalidation only.
+- **Acceptance criteria:**
+  - a component test with sequential `/auth/me` responses proves the shell
+    reaches the post-reserve and post-settle balances without a reload;
+  - the existing reserve/capture/refund ledger tests stay green;
+  - no extra client-side price or credit calculation is introduced.
+- **Effort:** ~2 hours.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -539,19 +621,21 @@ the card is reviewed and the phase order is respected.
 Follow `AGENTS.md` §2: one phase at a time, previous DoD green before starting
 the next issue.
 
-1. **Done locally:** RF-02–RF-07 (P1 correctness), RF-13 (deployment config),
-   and the other rows marked ✅ FIXED in §2. Keep their regression tests green.
-2. **RF-01** — restore the live API origin once the Vercel/Render host is set.
-3. **RF-09, RF-14** — finish the proxy allow-list and Redis outage posture, and
+1. **Done locally:** RF-02–RF-07 (P1 correctness), RF-12–RF-17, RF-13
+   (deployment config), and the other rows marked ✅ FIXED in §2. Keep their
+   regression tests green.
+2. **RF-18, RF-19** — locally fixable High-priority real-time defects: SSE
+   timeout/disconnect lifecycle and stale credit balances.
+3. **RF-01** — restore the live API origin once the Vercel/Render host is set.
+4. **RF-09, RF-14** — finish the proxy allow-list and Redis outage posture, and
    schedule a real backup; both need deployment-environment access.
-4. **RF-10, RF-08** — real email and real publish + OAuth (start as soon as
+5. **RF-10, RF-08** — real email and real publish + OAuth (start as soon as
    credentials exist; the latter is the longest lead item); then real
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
-5. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
+6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-6. **RF-12** — align the gates with the spec, then re-run the full matrix.
-7. Remaining P2/P3 items from §2.6 and §2.8, the documentation contradictions
-   from §2.8.1, and the Phase 10 polish items.
+7. Remaining P2/P3 items, including LIVE-004–LIVE-011, §2.6 and §2.8, the
+   documentation contradictions from §2.8.1, and the Phase 10 polish items.
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
