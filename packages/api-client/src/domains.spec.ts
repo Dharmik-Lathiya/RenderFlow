@@ -109,6 +109,11 @@ describe('domain paths are documented', () => {
     '/health/live': 'liveness is an infrastructure probe, not an app concern',
     '/health/ready': 'readiness is an infrastructure probe, not an app concern',
     '/metrics': 'Prometheus scrape, not an app concern',
+    '/neon/auth/verify': 'server-side JWT verification; the browser never sends a raw Neon JWT',
+    '/neon/function/hello': 'deployed-function smoke probe, not an application data path',
+    '/neon/gateway/models': 'server-side model discovery; routing belongs in workers',
+    '/neon/realtime/job/{jobId}': 'server-side live-query seal; the browser uses SSE for progress',
+    '/neon/status': 'infrastructure wiring probe, not an app concern',
     '/credits/pricing':
       'read server-side by the marketing pricing page, where this browser client is not used',
     '/credits/top-up':

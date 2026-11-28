@@ -818,6 +818,80 @@
         "tags": ["metrics"]
       }
     },
+    "/neon/auth/verify": {
+      "post": {
+        "operationId": "NeonController_verify",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Verify a Neon Managed Auth JWT",
+        "tags": ["neon"]
+      }
+    },
+    "/neon/function/hello": {
+      "get": {
+        "operationId": "NeonController_hello",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Invoke the deployed Neon Function",
+        "tags": ["neon"]
+      }
+    },
+    "/neon/gateway/models": {
+      "get": {
+        "operationId": "NeonController_models",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List models available through the Neon AI Gateway",
+        "tags": ["neon"]
+      }
+    },
+    "/neon/realtime/job/{jobId}": {
+      "post": {
+        "operationId": "NeonController_sealJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Seal a workspace-scoped live query for job checkpoints",
+        "tags": ["neon"]
+      }
+    },
+    "/neon/status": {
+      "get": {
+        "operationId": "NeonController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Neon service wiring and reachability",
+        "tags": ["neon"]
+      }
+    },
     "/notifications": {
       "get": {
         "operationId": "PublishingController_listNotifications",
@@ -947,6 +1021,7 @@
     },
     "/posts/{postId}/approve": {
       "post": {
+        "description": "Refused with 403 when the approver created the post. Legacy posts with no recorded author may be approved and are logged.",
         "operationId": "StudioController_approvePost",
         "parameters": [
           {
@@ -960,7 +1035,10 @@
         ],
         "responses": {
           "201": {
-            "description": ""
+            "description": "The post is approved."
+          },
+          "403": {
+            "description": "Insufficient role, or the approver created the post."
           }
         },
         "summary": "Approve a post (APPROVER+)",
@@ -1160,6 +1238,17 @@
           }
         },
         "summary": "List the workspaces I belong to",
+        "tags": ["workspaces"]
+      },
+      "post": {
+        "operationId": "WorkspacesController_create",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create another workspace (caller becomes OWNER)",
         "tags": ["workspaces"]
       }
     },

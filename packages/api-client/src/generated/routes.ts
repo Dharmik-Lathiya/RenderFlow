@@ -160,6 +160,21 @@ export type RouteMap = {
   readonly '/metrics': {
     readonly get: ApiOperation;
   };
+  readonly '/neon/auth/verify': {
+    readonly post: ApiOperation;
+  };
+  readonly '/neon/function/hello': {
+    readonly get: ApiOperation;
+  };
+  readonly '/neon/gateway/models': {
+    readonly get: ApiOperation;
+  };
+  readonly '/neon/realtime/job/{jobId}': {
+    readonly post: ApiOperation;
+  };
+  readonly '/neon/status': {
+    readonly get: ApiOperation;
+  };
   readonly '/notifications': {
     readonly get: ApiOperation;
   };
@@ -206,6 +221,7 @@ export type RouteMap = {
   };
   readonly '/workspaces': {
     readonly get: ApiOperation;
+    readonly post: ApiOperation;
   };
   readonly '/workspaces/{workspaceId}': {
     readonly get: ApiOperation;
@@ -264,6 +280,11 @@ export const ROUTE_PATHS = [
   '/jobs/{jobId}/events',
   '/me',
   '/metrics',
+  '/neon/auth/verify',
+  '/neon/function/hello',
+  '/neon/gateway/models',
+  '/neon/realtime/job/{jobId}',
+  '/neon/status',
   '/notifications',
   '/notifications/read-all',
   '/notifications/unread-count',
@@ -740,6 +761,56 @@ export const ROUTES: RouteMap = {
       request: undefined as unknown,
     },
   },
+  '/neon/auth/verify': {
+    post: {
+      summary: 'Verify a Neon Managed Auth JWT',
+      pathParams: [],
+      query: [],
+      hasBody: true,
+      response: undefined as unknown,
+      request: undefined as unknown,
+    },
+  },
+  '/neon/function/hello': {
+    get: {
+      summary: 'Invoke the deployed Neon Function',
+      pathParams: [],
+      query: [],
+      hasBody: false,
+      response: undefined as unknown,
+      request: undefined as unknown,
+    },
+  },
+  '/neon/gateway/models': {
+    get: {
+      summary: 'List models available through the Neon AI Gateway',
+      pathParams: [],
+      query: [],
+      hasBody: false,
+      response: undefined as unknown,
+      request: undefined as unknown,
+    },
+  },
+  '/neon/realtime/job/{jobId}': {
+    post: {
+      summary: 'Seal a workspace-scoped live query for job checkpoints',
+      pathParams: [{ name: 'jobId', required: true }],
+      query: [],
+      hasBody: true,
+      response: undefined as unknown,
+      request: undefined as unknown,
+    },
+  },
+  '/neon/status': {
+    get: {
+      summary: 'Neon service wiring and reachability',
+      pathParams: [],
+      query: [],
+      hasBody: false,
+      response: undefined as unknown,
+      request: undefined as unknown,
+    },
+  },
   '/notifications': {
     get: {
       summary: 'My notifications, newest first',
@@ -916,6 +987,14 @@ export const ROUTES: RouteMap = {
       pathParams: [],
       query: [],
       hasBody: false,
+      response: undefined as unknown,
+      request: undefined as unknown,
+    },
+    post: {
+      summary: 'Create another workspace (caller becomes OWNER)',
+      pathParams: [],
+      query: [],
+      hasBody: true,
       response: undefined as unknown,
       request: undefined as unknown,
     },
