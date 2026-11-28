@@ -43,6 +43,8 @@ export const ERROR_CODES = {
   // --- jobs / assets ---
   JOB_NOT_FOUND: 'JOB_NOT_FOUND',
   JOB_ALREADY_TERMINAL: 'JOB_ALREADY_TERMINAL',
+  /** The worker lost its lease mid-job; another worker owns the reservation now. */
+  JOB_LEASE_LOST: 'JOB_LEASE_LOST',
   ASSET_TOO_LARGE: 'ASSET_TOO_LARGE',
   UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
   SSRF_BLOCKED: 'SSRF_BLOCKED',

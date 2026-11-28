@@ -6,6 +6,7 @@ import {
   MockRendererProvider,
   MockTextProvider,
   MockTtsProvider,
+  type ImageProvider,
 } from '@renderflow/ai';
 import { jobCreatedEventSchema } from '@renderflow/common';
 import {
@@ -66,6 +67,9 @@ const MEDIA_STAGES = ['IMAGE', 'VOICE', 'RENDER'] as const;
 
 /** Long enough that nothing expires on its own during a test. */
 const LEASE: LeaseConfig = { leaseSeconds: 120, heartbeatSeconds: 30, maxAttempts: 3 };
+
+/** Fast enough to prove a guarded renewal detects a stolen lease in a test. */
+const SHORT_LEASE: LeaseConfig = { leaseSeconds: 10, heartbeatSeconds: 1, maxAttempts: 3 };
 
 describe('reliability: lease and reaper (Phase 5 DoD)', () => {
   let db: TestDb;
@@ -147,6 +151,17 @@ describe('reliability: lease and reaper (Phase 5 DoD)', () => {
       .where(eq(jobCheckpoints.jobId, jobId))
       .orderBy(jobCheckpoints.createdAt);
     return rows.map((r) => r.stage);
+  }
+
+  async function waitFor(done: () => boolean, timeoutMs = 5_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+
+    while (!done()) {
+      if (Date.now() >= deadline) {
+        throw new Error('timed out waiting for condition');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
   }
 
   /**
@@ -546,6 +561,69 @@ describe('reliability: lease and reaper (Phase 5 DoD)', () => {
       const released = await row(jobId);
       expect(released?.workerId).toBeNull();
       expect(released?.lockedUntil).toBeNull();
+    });
+  });
+
+  describe('a worker that loses its lease mid-stage', () => {
+    it('stops before the checkpoint and leaves the reservation with the new owner', async () => {
+      const { userId, jobId } = await newJob();
+      await processJob(deps({ stages: [...CONTENT_STAGES], lease: LEASE }), jobId);
+      expect(await checkpointsOf(jobId)).toEqual(['PLAN', 'SCRIPT']);
+
+      let providerDone = false;
+      const stealingImage: ImageProvider = {
+        name: 'lease-stealing-image',
+        async generate(input) {
+          // This is what a reaper does when the old worker is presumed gone:
+          // hand the row to somebody else. The old worker still has its in-memory
+          // snapshot and a provider call already in flight.
+          await db
+            .update(generationJobs)
+            .set({
+              workerId: 'new-owner',
+              heartbeatAt: new Date(),
+              lockedUntil: new Date(Date.now() + 60_000),
+            })
+            .where(eq(generationJobs.id, jobId));
+
+          // Long enough for one guarded renewal to prove the loss.
+          await new Promise((resolve) => setTimeout(resolve, 1_200));
+          providerDone = true;
+          return {
+            storageKey: 'generated/stale-image.png',
+            width: input.width,
+            height: input.height,
+          };
+        },
+      };
+
+      const base = deps({ stages: [...MEDIA_STAGES], lease: SHORT_LEASE });
+      await expect(
+        handleGenerationJob(
+          { ...base, providers: { ...base.providers, image: stealingImage } },
+          { data: eventFor(jobId), attemptsMade: 0, attempts: 3 },
+        ),
+      ).resolves.toBeUndefined();
+
+      // The provider is allowed to finish its own delayed work; it must not turn
+      // that work into a checkpoint, a hand-off event, or a credit movement.
+      await waitFor(() => providerDone);
+
+      expect(await checkpointsOf(jobId)).toEqual(['PLAN', 'SCRIPT']);
+      expect(await row(jobId)).toMatchObject({ status: 'PROCESSING', workerId: 'new-owner' });
+      await expect(walletOf(db, userId)).resolves.toEqual({ available: 20, reserved: 30 });
+
+      const movements = await db.select({ type: creditLedger.entryType }).from(creditLedger);
+      const settlements = movements
+        .map((movement) => movement.type)
+        .filter((type) => type === 'CAPTURE' || type === 'REFUND');
+      expect(settlements).toEqual([]);
+
+      const handoffs = await db
+        .select()
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, jobId));
+      expect(handoffs.some((event) => event.dedupeKey.includes(':IMAGE'))).toBe(false);
     });
   });
 

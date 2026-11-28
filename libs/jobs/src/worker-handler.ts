@@ -4,7 +4,7 @@ import { jobCreatedEventSchema, jobStageCompletedEventSchema } from '@renderflow
 import { ProviderError } from '@renderflow/ai';
 import { generationJobs } from '@renderflow/db';
 
-import { startHeartbeat } from './lease';
+import { isLeaseLost } from './lease';
 import { describeError, failJob, runJob, type JobRunDeps } from './runner';
 
 /**
@@ -88,17 +88,21 @@ export async function handleGenerationJob(
 ): Promise<void> {
   const event = parseGenerationJob(job.data);
 
-  // The heartbeat is the reason a killed worker is recoverable, so it has to run
-  // for the WHOLE invocation including the refund - a worker that hangs during
-  // cleanup is exactly as dead as one that hangs mid-render.
-  const heartbeat =
-    deps.lease === undefined
-      ? null
-      : startHeartbeat(deps.db, event.jobId, deps.lease.workerId, deps.lease.config);
-
+  // The heartbeat lives inside `runJob`, where it can start only after the
+  // guarded claim succeeds and stop before the lease is released. Starting it
+  // here would let a tick renew - or declare lost - a lease this worker has not
+  // actually taken yet.
   try {
     await runJob(deps, event.jobId);
   } catch (error) {
+    // Confirmed lease loss is not a generation failure. The reaper has handed
+    // the job to another worker, which still owns the reservation. Refunding or
+    // retrying here would race that worker and could settle the same credits
+    // twice. Acknowledge the queue message and walk away.
+    if (isLeaseLost(error)) {
+      return;
+    }
+
     if (isPermanent(error) || (await outOfAttempts(deps, job, event.jobId))) {
       // Idempotent in libs/credits, so a reaper racing us here produces one
       // refund between the two of them rather than two.
@@ -109,11 +113,6 @@ export async function handleGenerationJob(
     // failure to move the job to the DLQ when attempts run out. Swallowing it
     // would mark a failed generation as succeeded.
     throw error;
-  } finally {
-    heartbeat?.stop();
-    // `done` resolves once the loop has actually exited, so a drain does not
-    // close the database pool out from under an in-flight heartbeat.
-    await heartbeat?.done;
   }
 }
 

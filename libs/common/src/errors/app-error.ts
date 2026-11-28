@@ -29,6 +29,7 @@ const HTTP_STATUS_BY_CODE: Readonly<Record<ErrorCode, number>> = {
   NOT_FOUND: 404,
   JOB_NOT_FOUND: 404,
   CONFLICT: 409,
+  JOB_LEASE_LOST: 409,
   /** A one-shot token that is unknown, already used, or expired. */
   INVALID_TOKEN: 400,
   IDEMPOTENCY_CONFLICT: 409,
@@ -71,6 +72,7 @@ const DEFAULT_MESSAGES: Readonly<Partial<Record<ErrorCode, string>>> = {
   IDEMPOTENCY_CONFLICT: 'An idempotency key was reused with a different payload.',
   EMAIL_ALREADY_REGISTERED: 'An account with that email already exists.',
   JOB_NOT_FOUND: 'The generation job was not found.',
+  JOB_LEASE_LOST: 'The worker lost the lease; another worker now owns the job.',
   ACCOUNT_TOKEN_EXPIRED: 'The linked social account token has expired.',
   LEDGER_DRIFT: 'The credit ledger does not reconcile with wallet balances.',
 };

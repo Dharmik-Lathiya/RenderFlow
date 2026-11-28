@@ -2,7 +2,31 @@ import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 
+import { AppError, ERROR_CODES } from '@renderflow/common';
 import { generationJobs, type Database } from '@renderflow/db';
+
+/**
+ * Confirmed lease loss, as opposed to a provider failure or a database blip.
+ *
+ * Only a guard returning false raises this. A heartbeat that merely throws is
+ * retried on the next tick, because a momentary database outage is not evidence
+ * that another worker took the job. That distinction is what lets the worker
+ * handler acknowledge a stale job without refunding credits the new owner is
+ * still earning.
+ */
+export class LeaseLostError extends AppError {
+  constructor(jobId: string) {
+    super(ERROR_CODES.JOB_LEASE_LOST, `lease lost for job ${jobId}`);
+    this.name = 'LeaseLostError';
+  }
+}
+
+export function isLeaseLost(error: unknown): boolean {
+  return (
+    error instanceof LeaseLostError ||
+    (error instanceof AppError && error.code === ERROR_CODES.JOB_LEASE_LOST)
+  );
+}
 
 /**
  * Leases (PROJECT.md section 9.2, 9.3; chaos tests R1-R5).
@@ -236,11 +260,23 @@ export interface HeartbeatHandle {
   done: Promise<void>;
 }
 
+export interface HeartbeatOptions {
+  /**
+   * Called exactly once, when a guarded renewal proves the lease is gone.
+   *
+   * The receiver aborts the stage await with a `LeaseLostError`. Passing the
+   * reason instead of letting the caller poll `lost` avoids a race in which the
+   * worker checks the flag a microsecond before the next heartbeat sets it.
+   */
+  onLost?: (error: LeaseLostError) => void;
+}
+
 export function startHeartbeat(
   db: Database,
   jobId: string,
   workerId: string,
   config: LeaseConfig,
+  options: HeartbeatOptions = {},
 ): HeartbeatHandle {
   let lost = false;
   let stopped = false;
@@ -295,6 +331,7 @@ export function startHeartbeat(
       }
 
       if (lost) {
+        options.onLost?.(new LeaseLostError(jobId));
         return;
       }
     }

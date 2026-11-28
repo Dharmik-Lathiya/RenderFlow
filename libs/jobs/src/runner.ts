@@ -27,7 +27,14 @@ import {
   type DbTransaction,
 } from '@renderflow/db';
 
-import { acquireLease, releaseLease, type LeaseConfig } from './lease';
+import {
+  LeaseLostError,
+  acquireLease,
+  releaseLease,
+  startHeartbeat,
+  type HeartbeatHandle,
+  type LeaseConfig,
+} from './lease';
 import { TERMINAL_STAGE, isPipelineComplete, resumeStage, stagesFor } from './stage-machine';
 
 /**
@@ -98,13 +105,19 @@ export interface JobRunDeps {
    * single-process local setup want. A production worker must pass it: without a
    * lease, a killed worker leaves a PROCESSING job that nothing can ever reclaim.
    */
-  lease?: { workerId: string; config: LeaseConfig };
+  lease?: {
+    workerId: string;
+    config: LeaseConfig;
+    /** Called once the guarded claim succeeds, before any stage work starts. */
+    onAcquired?: () => void;
+  };
   /** Brand voice for prompts. Treated as untrusted data downstream. */
   brand?: BrandContext;
   signal?: AbortSignal;
 }
 
-export type JobOutcome = 'COMPLETED' | 'FAILED' | 'ALREADY_SETTLED' | 'PARTIAL' | 'HANDED_OFF';
+export type JobOutcome =
+  'COMPLETED' | 'FAILED' | 'ALREADY_SETTLED' | 'PARTIAL' | 'HANDED_OFF' | 'LEASE_LOST';
 
 export interface JobRunResult {
   jobId: string;
@@ -195,29 +208,62 @@ export async function runJob(deps: JobRunDeps, jobId: string): Promise<JobRunRes
     return { jobId, outcome: 'HANDED_OFF', stagesRun: [] };
   }
 
+  // Start the heartbeat only now. Before a successful claim there is no lease
+  // to renew, and a tick that ran early could either mark this worker lost for a
+  // job it never got or extend a lease belonging to somebody else.
+  let heartbeat: HeartbeatHandle | null = null;
+  let leaseSignal: AbortSignal | undefined;
+
+  if (deps.lease !== undefined) {
+    const controller = new AbortController();
+    leaseSignal = controller.signal;
+    deps.lease.onAcquired?.();
+    heartbeat = startHeartbeat(deps.db, jobId, deps.lease.workerId, deps.lease.config, {
+      onLost: () => controller.abort(new LeaseLostError(jobId)),
+    });
+  }
+
+  const signal = combineAbortSignals(deps.signal, leaseSignal);
   const stagesRun: JobStage[] = [];
 
   try {
     for (const stage of owned) {
-      deps.signal?.throwIfAborted();
+      signal?.throwIfAborted();
 
-      const outputRef = await runStage(deps, { jobId, stage, kind, job });
+      // A provider that ignores its own timeout must not keep this worker alive
+      // after the lease is gone. Racing the stage await (rather than only
+      // checking before it) is what makes a slow IMAGE call release control as
+      // soon as the guarded renewal proves another worker owns the job.
+      const outputRef = await runAbortable(
+        signal,
+        jobId,
+        runStage(deps, { jobId, stage, kind, job }),
+      );
+
+      // Check again before the checkpoint: the lease may have been lost while
+      // the artefact was being written. The artefact is harmless; a checkpoint
+      // written by a stale worker is not.
+      signal?.throwIfAborted();
 
       // The artefact, the checkpoint and the hand-off event are written together,
       // in one transaction. An event pointing at a checkpoint that does not exist
       // would hand the next worker a job it cannot resume; a checkpoint with no
       // event would strand the job with nobody left to run it.
-      await recordStage(deps.db, { jobId, stage, kind, outputRef });
+      await recordStage(deps.db, { jobId, stage, kind, outputRef }, signal);
       stagesRun.push(stage);
     }
+
+    signal?.throwIfAborted();
 
     // Capture only when the WHOLE pipeline is done. A content worker that
     // finished SCRIPT has done a third of the work; charging the user for the
     // reel they did not get is exactly what this condition prevents.
     const finished = await checkpointStages(deps.db, jobId);
 
+    signal?.throwIfAborted();
+
     if (isPipelineComplete(kind, [...finished])) {
-      await settleSuccess(deps, jobId);
+      await settleSuccess(deps, jobId, signal);
       return { jobId, outcome: 'COMPLETED', stagesRun };
     }
 
@@ -227,10 +273,18 @@ export async function runJob(deps: JobRunDeps, jobId: string): Promise<JobRunRes
       stagesRun,
     };
   } finally {
+    // Stop renewing BEFORE releasing. A heartbeat that lands between the release
+    // and the stop would restore `worker_id` on a lease this worker just gave up.
+    if (heartbeat !== null) {
+      heartbeat.stop();
+      await heartbeat.done;
+    }
+
     // Release the lease whether we finished or threw. Leaving it held would make
     // the reaper wait out the whole lease period before anyone could pick the job
     // up - and for a completed job, would leave the row claiming a worker that
-    // does not exist.
+    // does not exist. The guard in `releaseLease` makes this a no-op if another
+    // worker took over while we were running.
     //
     // Not on the HANDED_OFF path above: the lease was never taken there, and
     // releasing it would clear a lease belonging to whichever worker *does* own
@@ -296,6 +350,14 @@ export async function processJob(deps: JobRunDeps, jobId: string): Promise<JobRu
     return await runJob(deps, jobId);
   } catch (error) {
     const message = describeError(error);
+
+    // Lease loss is not a generation failure. The new owner still holds the
+    // reservation, so refunding here would charge the user nothing for work
+    // that is still being done - and retrying would race that owner.
+    if (error instanceof LeaseLostError) {
+      return { jobId, outcome: 'LEASE_LOST', stagesRun: [], error: message };
+    }
+
     const settled = await failJob(deps.db, jobId, message);
 
     return {
@@ -549,12 +611,17 @@ async function checkpointStages(db: Database, jobId: string): Promise<Set<JobSta
 async function recordStage(
   db: Database,
   input: { jobId: string; stage: JobStage; kind: GenerationKind; outputRef: string },
+  signal?: AbortSignal,
 ): Promise<void> {
   const sequence = stagesFor(input.kind);
   const index = sequence.indexOf(input.stage);
   const next = index >= 0 && index + 1 < sequence.length ? sequence[index + 1] : TERMINAL_STAGE;
 
   await db.transaction(async (tx: DbTransaction) => {
+    // Recheck inside the transaction: throwing here rolls all three writes back.
+    // A stale worker must not checkpoint an artefact or emit a hand-off event.
+    signal?.throwIfAborted();
+
     await tx
       .insert(jobCheckpoints)
       .values({ jobId: input.jobId, stage: input.stage, outputRef: input.outputRef })
@@ -563,10 +630,14 @@ async function recordStage(
         set: { outputRef: input.outputRef },
       });
 
+    signal?.throwIfAborted();
+
     await tx
       .update(generationJobs)
       .set({ stage: next, updatedAt: new Date() })
       .where(eq(generationJobs.id, input.jobId));
+
+    signal?.throwIfAborted();
 
     await tx.insert(outboxEvents).values({
       aggregateType: 'JOB',
@@ -601,10 +672,16 @@ async function recordStage(
  * talking to it is how a slow S3 turns into a pool exhaustion incident
  * (AGENTS.md section 6).
  */
-async function settleSuccess(deps: JobRunDeps, jobId: string): Promise<void> {
+async function settleSuccess(deps: JobRunDeps, jobId: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   const festival = await prepareFestivalSettlement(deps, jobId);
 
   await deps.db.transaction(async (tx: DbTransaction) => {
+    // The last guard before money moves. Once `capture` is inside the database
+    // transaction it is safe to finish: it is idempotent, so the reaper's new
+    // worker will see the captured flag and not charge twice.
+    signal?.throwIfAborted();
+
     const result = await capture(tx, jobId);
     if (!result.captured) {
       return;
@@ -775,6 +852,83 @@ const DEFAULT_BRAND: BrandContext = {
 /** Untrusted payload from the request; read defensively, never spread. */
 function readPayload(payload: Record<string, unknown> | null): Record<string, unknown> {
   return payload ?? {};
+}
+
+/**
+ * Combines the caller's shutdown signal with the lease's loss signal.
+ *
+ * Both must be able to stop work. A graceful deploy aborts the first; a reaper
+ * taking the lease aborts the second. Neither should be able to cancel the
+ * other, so they are folded into one signal rather than checked in separate
+ * places where one check could miss the other's cancellation.
+ */
+function combineAbortSignals(...inputs: Array<AbortSignal | undefined>): AbortSignal | undefined {
+  const signals = inputs.filter((signal): signal is AbortSignal => signal !== undefined);
+
+  if (signals.length === 0) {
+    return undefined;
+  }
+  if (signals.length === 1) {
+    return signals[0];
+  }
+
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+  }
+
+  return controller.signal;
+}
+
+/**
+ * Stops awaiting a stage as soon as its signal fires.
+ *
+ * The underlying promise is not magically cancelled - providers own their own
+ * timeouts - but it cannot write a checkpoint or settle credits after loss.
+ * Its rejection is observed here so a late provider failure cannot surface as
+ * an unhandled rejection after this worker has already acknowledged the job.
+ */
+async function runAbortable<T>(
+  signal: AbortSignal | undefined,
+  jobId: string,
+  work: Promise<T>,
+): Promise<T> {
+  if (signal === undefined) {
+    return work;
+  }
+
+  const abortError = (): Error => {
+    const reason: unknown = signal.reason;
+    return reason instanceof Error ? reason : new LeaseLostError(jobId);
+  };
+
+  if (signal.aborted) {
+    work.catch(() => undefined);
+    throw abortError();
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      work.catch(() => undefined);
+      reject(abortError());
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
 }
 
 function parseFestivalPayload(payload: Record<string, unknown>): FestivalJobPayload {

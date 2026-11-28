@@ -1,4 +1,13 @@
-import { DEFAULT_LEASE, validateLeaseConfig, workerIdForProcess } from './lease';
+import { ProviderError } from '@renderflow/ai';
+import { ERROR_CODES } from '@renderflow/common';
+
+import {
+  DEFAULT_LEASE,
+  LeaseLostError,
+  isLeaseLost,
+  validateLeaseConfig,
+  workerIdForProcess,
+} from './lease';
 
 /**
  * Lease configuration, which is pure and fails at boot.
@@ -60,6 +69,20 @@ describe('validateLeaseConfig', () => {
     expect(() => validateLeaseConfig({ ...valid, heartbeatSeconds: 200 })).toThrow(
       /still hold a valid lease/,
     );
+  });
+});
+
+describe('LeaseLostError', () => {
+  it('carries the stable code the worker handler uses to avoid a refund', () => {
+    const error = new LeaseLostError('job-1');
+
+    expect(error.code).toBe(ERROR_CODES.JOB_LEASE_LOST);
+    expect(isLeaseLost(error)).toBe(true);
+  });
+
+  it('is not confused with an ordinary failure', () => {
+    expect(isLeaseLost(new Error('connection reset'))).toBe(false);
+    expect(isLeaseLost(new ProviderError('timeout', 'TRANSIENT'))).toBe(false);
   });
 });
 
