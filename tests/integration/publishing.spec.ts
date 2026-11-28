@@ -11,6 +11,7 @@ import {
   publishIdempotencyKey,
   publishJob,
   platformContentFor,
+  sweepStalePublishJobs,
   type SocialAdapter,
   type SocialPlatform,
 } from '@renderflow/social';
@@ -173,6 +174,13 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     return { db, adapterFor: (): SocialAdapter => adapter };
   }
 
+  // A claim without a worker id can no longer be written by production code.
+  // Tests must supply one too, or they would be asserting a state the app cannot
+  // create.
+  function claim(adapter: SocialAdapter, workerId = 'test-worker') {
+    return claimPublishJobs(deps(adapter), { workerId });
+  }
+
   // --- the guarantee --------------------------------------------------------
 
   it('publishes once and records the external id', async () => {
@@ -182,7 +190,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     const jobId = await seedPublishJob({ postId, accountId });
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM });
-    const claimed = await claimPublishJobs(deps(adapter));
+    const claimed = await claim(adapter);
     const outcome = await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
 
     expect(outcome.status).toBe('PUBLISHED');
@@ -213,7 +221,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     ).toBeNull();
 
     // A new worker picks up the same job.
-    const claimed = await claimPublishJobs(deps(adapter));
+    const claimed = await claim(adapter);
     const outcome = await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
 
     expect(outcome.status).toBe('RECOVERED');
@@ -234,7 +242,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     });
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM });
-    const claimed = await claimPublishJobs(deps(adapter));
+    const claimed = await claim(adapter);
     const outcome = await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
 
     expect(outcome.status).toBe('ALREADY');
@@ -254,7 +262,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     await seedPublishJob({ postId, accountId });
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM });
-    const claimed = await claimPublishJobs(deps(adapter));
+    const claimed = await claim(adapter);
 
     const first = await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
     const second = await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
@@ -281,11 +289,8 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM });
 
-    await publishJob(
-      deps(adapter),
-      only((await claimPublishJobs(deps(adapter)))[0], 'claimed publish job'),
-    );
-    expect(await claimPublishJobs(deps(adapter))).toHaveLength(0);
+    await publishJob(deps(adapter), only((await claim(adapter))[0], 'claimed publish job'));
+    expect(await claim(adapter)).toHaveLength(0);
   });
 
   it('posts once across a retry that eventually succeeds', async () => {
@@ -300,7 +305,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     const statuses: string[] = [];
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const claimed = await claimPublishJobs(deps(adapter));
+      const claimed = await claim(adapter);
 
       if (claimed.length === 0) {
         break;
@@ -329,10 +334,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
 
     // Both poll at once. SKIP LOCKED should hand them different rows; with one
     // row, one gets it and the other gets nothing.
-    const [a, b] = await Promise.all([
-      claimPublishJobs(deps(adapter)),
-      claimPublishJobs(deps(adapter)),
-    ]);
+    const [a, b] = await Promise.all([claim(adapter), claim(adapter)]);
 
     for (const claimed of [...a, ...b]) {
       await publishJob(deps(adapter), claimed);
@@ -356,7 +358,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM });
 
-    expect(await claimPublishJobs(deps(adapter))).toHaveLength(0);
+    expect(await claim(adapter)).toHaveLength(0);
     expect(adapter.posts()).toHaveLength(0);
   });
 
@@ -377,7 +379,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     let published: Date | null = null;
 
     while (Date.now() - started < 5_000 && published === null) {
-      const claimed = await claimPublishJobs(deps(adapter));
+      const claimed = await claim(adapter);
 
       if (claimed.length > 0) {
         await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
@@ -392,6 +394,109 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     expect((published as unknown as Date).getTime() - target.getTime()).toBeLessThan(5_000);
   });
 
+  // --- lease ownership ------------------------------------------------------
+
+  it('produces one post and one terminal row when a stale and current worker race', async () => {
+    // AUD-24. Both workers are handed a real claim for the same job. The stale
+    // one must be unable to rewrite the row the current one owns; the platform's
+    // own idempotency keeps the single external post.
+    const { userId, workspaceId } = await seedWorkspace();
+    const postId = await seedPost(workspaceId, userId);
+    const accountId = await seedAccount(workspaceId, userId);
+    const jobId = await seedPublishJob({ postId, accountId });
+
+    // One adapter models one platform: two adapters would each create a post
+    // and measure nothing but their own missing shared state.
+    const adapter = new MockSocialAdapter({ platform: PLATFORM });
+    const stale = only((await claim(adapter, 'stale-worker'))[0], 'stale claim');
+    expect(await claim(adapter, 'current-worker')).toHaveLength(0);
+
+    // Hand the lease to the second worker through the same path the reaper uses:
+    // expire it, sweep it back to PENDING, then let the new worker claim it. The
+    // stale worker keeps its old snapshot and must not be able to write with it.
+    await db
+      .update(publishJobs)
+      .set({ lockedUntil: new Date(Date.now() - 1_000) })
+      .where(eq(publishJobs.id, jobId));
+    expect(await sweepStalePublishJobs(db, 50, () => new Date())).toBe(1);
+    const current = only((await claim(adapter, 'current-worker'))[0], 'current claim');
+
+    const [staleOutcome, currentOutcome] = await Promise.all([
+      publishJob(deps(adapter), stale),
+      publishJob(deps(adapter), current),
+    ]);
+
+    expect(adapter.posts()).toHaveLength(1);
+    expect([staleOutcome.owned, currentOutcome.owned]).toEqual([false, true]);
+
+    const stored = only(
+      (await db.select().from(publishJobs).where(eq(publishJobs.id, jobId)))[0],
+      'stored job',
+    );
+    expect(stored.status).toBe('PUBLISHED');
+    expect(stored.externalPostId).toBe(adapter.posts()[0]?.externalPostId);
+    expect(stored.workerId).toBeNull();
+  });
+
+  it('does not let a stale worker write a failure onto a newer owner', async () => {
+    const { userId, workspaceId } = await seedWorkspace();
+    const postId = await seedPost(workspaceId, userId);
+    const accountId = await seedAccount(workspaceId, userId);
+    const jobId = await seedPublishJob({ postId, accountId, maxAttempts: 1 });
+
+    const adapter = new MockSocialAdapter({ platform: PLATFORM, failTimes: 5 });
+    const stale = only((await claim(adapter, 'stale-worker'))[0], 'stale claim');
+
+    // Simulates the reaper handing the still-Publishing row to another worker.
+    await db
+      .update(publishJobs)
+      .set({ workerId: 'current-worker', lockedUntil: new Date(Date.now() + 60_000) })
+      .where(eq(publishJobs.id, jobId));
+
+    const outcome = await publishJob(deps(adapter), stale);
+
+    expect(outcome.status).toBe('FAILED');
+    expect(outcome.owned).toBe(false);
+    const stored = only(
+      (await db.select().from(publishJobs).where(eq(publishJobs.id, jobId)))[0],
+      'stored job',
+    );
+    expect(stored).toMatchObject({ status: 'PUBLISHING', workerId: 'current-worker', error: null });
+  });
+
+  it('does not steal a lease that was renewed after the stale rows were read', async () => {
+    const { userId, workspaceId } = await seedWorkspace();
+    const postId = await seedPost(workspaceId, userId);
+    const accountId = await seedAccount(workspaceId, userId);
+    const jobId = await seedPublishJob({ postId, accountId });
+
+    const staleAt = new Date(Date.now() - 1_000);
+    await db
+      .update(publishJobs)
+      .set({
+        status: 'PUBLISHING',
+        workerId: 'live-worker',
+        lockedUntil: staleAt,
+      })
+      .where(eq(publishJobs.id, jobId));
+
+    expect((await findStalePublishJobs(db, 50, staleAt)).map((job) => job.id)).toContain(jobId);
+
+    // A heartbeat lands between the sweep's SELECT and its UPDATE. The guarded
+    // UPDATE must refuse to take the lease away from the live worker.
+    await db
+      .update(publishJobs)
+      .set({ lockedUntil: new Date(Date.now() + 60_000) })
+      .where(eq(publishJobs.id, jobId));
+
+    expect(await sweepStalePublishJobs(db, 50, () => staleAt)).toBe(0);
+    const stored = only(
+      (await db.select().from(publishJobs).where(eq(publishJobs.id, jobId)))[0],
+      'stored job',
+    );
+    expect(stored).toMatchObject({ status: 'PUBLISHING', workerId: 'live-worker' });
+  });
+
   // --- failure handling -----------------------------------------------------
 
   it('leaves a transient failure claimable for a retry', async () => {
@@ -401,7 +506,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     const jobId = await seedPublishJob({ postId, accountId, maxAttempts: 3 });
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM, failTimes: 1 });
-    const first = await claimPublishJobs(deps(adapter));
+    const first = await claim(adapter);
     const outcome = await publishJob(deps(adapter), only(first[0], 'claimed publish job'));
 
     expect(outcome.error).toContain('temporary');
@@ -419,7 +524,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     const jobId = await seedPublishJob({ postId, accountId, maxAttempts: 1 });
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM, failTimes: 5 });
-    const claimed = await claimPublishJobs(deps(adapter));
+    const claimed = await claim(adapter);
     const outcome = await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
 
     expect(outcome.status).toBe('FAILED');
@@ -434,7 +539,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
     await seedPublishJob({ postId, accountId, maxAttempts: 3 });
 
     const adapter = new MockSocialAdapter({ platform: PLATFORM, tokenExpired: true });
-    const claimed = await claimPublishJobs(deps(adapter));
+    const claimed = await claim(adapter);
     const outcome = await publishJob(deps(adapter), only(claimed[0], 'claimed publish job'));
 
     // Retrying with the same dead token burns the backoff budget and ends in the
@@ -450,14 +555,14 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
 
     // First attempt: the token is dead.
     const expired = new MockSocialAdapter({ platform: PLATFORM, tokenExpired: true });
-    const first = await claimPublishJobs(deps(expired));
+    const first = await claim(expired);
     expect(
       (await publishJob(deps(expired), only(first[0], 'claimed publish job'))).error,
     ).toContain('reconnect');
 
     // The account reconnects; the same adapter object now holds a good token.
     const healthy = new MockSocialAdapter({ platform: PLATFORM });
-    const second = await claimPublishJobs(deps(healthy));
+    const second = await claim(healthy);
     const outcome = await publishJob(deps(healthy), only(second[0], 'claimed publish job'));
 
     expect(outcome.status).toBe('PUBLISHED');

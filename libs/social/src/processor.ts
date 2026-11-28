@@ -1,9 +1,14 @@
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { outboxEvents, posts, publishJobs, socialAccounts } from '@renderflow/db';
 import type { Database, DbTransaction } from '@renderflow/db';
 
 import type { SocialAdapter, SocialPlatform } from './adapter';
-import { claimPublishJobs, findStalePublishJobs, publishJob } from './publisher';
+import {
+  claimPublishJobs,
+  findStalePublishJobs,
+  ownedPublishCondition,
+  publishJob,
+} from './publisher';
 import type { ClaimedPublishJob, PublishDeps, PublishOutcome } from './publisher';
 import type { PlatformRateLimiter, TokenRefresher, TokenRefresherRegistry } from './runtime';
 import type { TokenCipher } from './tokens';
@@ -127,23 +132,34 @@ export class PublishProcessor {
 
   /** One claimed job, with the lease renewed underneath it. */
   private async processOne(claimed: ClaimedPublishJob): Promise<PublishOutcome> {
-    const heartbeat = this.startHeartbeat(claimed.job.id);
+    let active = claimed;
+    let heartbeat = this.startHeartbeat(active);
 
     try {
-      let outcome = await this.attempt(claimed);
+      let outcome = await this.attempt(active);
 
       // An expired token is the one failure where retrying with the SAME token
       // is pointless. Refresh once, then try again - and only once, because a
       // second AUTH_EXPIRED after a successful refresh means the platform is
       // refusing this account, not that the clock ran out.
       if (outcome.errorClassification === 'AUTH_EXPIRED' && this.options.refresh !== undefined) {
-        if (await this.refreshToken(claimed)) {
-          const requeued = await this.reclaim(claimed);
-          outcome = requeued === null ? outcome : await this.attempt(requeued);
+        if (await this.refreshToken(active)) {
+          const requeued = await this.reclaim(active);
+          if (requeued !== null) {
+            // The old lease was released by the guarded failure update. Stop its
+            // heartbeat and bind a fresh one to the NEW owner before retrying,
+            // otherwise the second attempt runs with no renewal at all.
+            heartbeat.stop();
+            active = requeued;
+            heartbeat = this.startHeartbeat(active);
+            outcome = await this.attempt(active);
+          }
         }
       }
 
-      await this.record(claimed, outcome);
+      // Event emission and post-status writes must use the claim that actually
+      // did the work, not the stale snapshot from before the reclaim.
+      await this.record(active, outcome);
       return outcome;
     } finally {
       // ALWAYS stopped, including on a throw. A heartbeat left running renews a
@@ -166,7 +182,7 @@ export class PublishProcessor {
     try {
       return await limiter.run(() => publishJob(this.deps, claimed));
     } catch (error) {
-      await this.releaseWithoutPlatformCall(claimed.job.id);
+      const owned = await this.releaseWithoutPlatformCall(claimed);
 
       return {
         jobId: claimed.job.id,
@@ -176,6 +192,7 @@ export class PublishProcessor {
         recovered: false,
         error: error instanceof Error ? error.message : 'the platform rate limit was reached',
         errorClassification: 'TRANSIENT',
+        owned,
       };
     }
   }
@@ -197,10 +214,10 @@ export class PublishProcessor {
    * `GREATEST(..., 0)` because the column has a `>= 0` CHECK, and going negative
    * would fail the update and leave the row exactly as stuck as it was.
    */
-  private async releaseWithoutPlatformCall(jobId: string): Promise<void> {
+  private async releaseWithoutPlatformCall(claimed: ClaimedPublishJob): Promise<boolean> {
     const now = this.now();
 
-    await this.options.db
+    const updated = await this.options.db
       .update(publishJobs)
       .set({
         status: 'PENDING',
@@ -211,7 +228,10 @@ export class PublishProcessor {
         error: 'waiting for a slot in the platform rate limit',
         updatedAt: now,
       })
-      .where(eq(publishJobs.id, jobId));
+      .where(ownedPublishCondition(claimed.job))
+      .returning({ id: publishJobs.id });
+
+    return updated.length > 0;
   }
 
   /**
@@ -222,6 +242,12 @@ export class PublishProcessor {
    * report a calendar that looks emptier than it is.
    */
   private async record(claimed: ClaimedPublishJob, outcome: PublishOutcome): Promise<void> {
+    // A stale worker still reports what the platform said, but must not emit
+    // events or move the post: another worker owns the row now.
+    if (outcome.owned === false) {
+      return;
+    }
+
     const published =
       (outcome.status === 'PUBLISHED' || outcome.status === 'RECOVERED') &&
       outcome.externalPostId !== null;
@@ -487,21 +513,18 @@ export class PublishProcessor {
    * up to two minutes of a post sitting ready to go.
    */
   private async reclaim(claimed: ClaimedPublishJob): Promise<ClaimedPublishJob | null> {
-    const now = this.now();
-
-    await this.options.db
-      .update(publishJobs)
-      .set({ lockedUntil: null, heartbeatAt: now, updatedAt: now })
-      .where(eq(publishJobs.id, claimed.job.id));
-
+    // The guarded failure update in `publishJob` already released the lease.
+    // Clearing it here again would let this worker steal a job another owner has
+    // just claimed, so the reclaim is restricted to this exact row instead.
     const [reclaimed] = await claimPublishJobs(this.deps, {
-      now,
+      now: this.now(),
       batchSize: 1,
       workerId: this.options.workerId,
       leaseSeconds: this.options.leaseSeconds,
+      onlyJobId: claimed.job.id,
     });
 
-    if (reclaimed === undefined || reclaimed.job.id !== claimed.job.id) {
+    if (reclaimed === undefined) {
       // Another worker took it. That is fine - it will do the same work, and the
       // three idempotency checks are what make two workers safe.
       return null;
@@ -518,16 +541,17 @@ export class PublishProcessor {
    * guarantee would still hold, two workers would fight over one job for the
    * rest of its attempts, which is how a genuine failure turns into a slow one.
    */
-  private startHeartbeat(jobId: string): { stop: () => void } {
+  private startHeartbeat(claimed: ClaimedPublishJob): { stop: () => void } {
     const intervalMs = Math.max(1_000, this.options.heartbeatSeconds * 1_000);
 
     const timer = setInterval(() => {
-      const until = new Date(this.now().getTime() + this.options.leaseSeconds * 1_000);
+      const now = this.now();
+      const until = new Date(now.getTime() + this.options.leaseSeconds * 1_000);
 
       void this.options.db
         .update(publishJobs)
-        .set({ heartbeatAt: this.now(), lockedUntil: until })
-        .where(eq(publishJobs.id, jobId))
+        .set({ heartbeatAt: now, lockedUntil: until })
+        .where(ownedPublishCondition(claimed.job))
         .catch(() => {
           // A renewal that fails is not fatal on its own - the sweep is the
           // backstop. Swallowed HERE specifically so it cannot reject an interval
@@ -577,27 +601,36 @@ export async function sweepStalePublishJobs(
   now: (() => Date) | undefined = undefined,
 ): Promise<number> {
   const clock = now ?? ((): Date => new Date());
-  const stale = await findStalePublishJobs(db, limit);
+  const at = clock();
+  const stale = await findStalePublishJobs(db, limit, at);
 
   if (stale.length === 0) {
     return 0;
   }
 
-  await db
+  // Re-check the expiry in the UPDATE with the SAME clock as the SELECT. A
+  // heartbeat between the two reads must win; otherwise the sweep steals a
+  // lease that was renewed a millisecond ago.
+  const reclaimed = await db
     .update(publishJobs)
     .set({
       status: 'PENDING',
       workerId: null,
       lockedUntil: null,
       heartbeatAt: null,
-      updatedAt: clock(),
+      updatedAt: at,
     })
     .where(
-      inArray(
-        publishJobs.id,
-        stale.map((job) => job.id),
+      and(
+        inArray(
+          publishJobs.id,
+          stale.map((job) => job.id),
+        ),
+        eq(publishJobs.status, 'PUBLISHING'),
+        or(isNull(publishJobs.lockedUntil), lte(publishJobs.lockedUntil, at)),
       ),
-    );
+    )
+    .returning({ id: publishJobs.id });
 
-  return stale.length;
+  return reclaimed.length;
 }

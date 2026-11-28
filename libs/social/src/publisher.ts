@@ -66,6 +66,15 @@ export interface PublishOutcome {
    * refresh. Collapsing that into a string would make the processor guess.
    */
   errorClassification?: PublishErrorClass;
+  /**
+   * False when this worker lost the lease before its write landed.
+   *
+   * The platform result is still reported honestly - the post may genuinely be
+   * out there - but the caller must not emit events, advance the post, or notify
+   * anyone from a stale claim. A stale worker has no business rewriting a row
+   * another worker now owns.
+   */
+  owned?: boolean;
 }
 
 export interface PublishJobRow {
@@ -96,7 +105,10 @@ export interface ClaimOptions {
   /** Publish jobs are due when `scheduled_for` has passed. */
   now?: Date;
   batchSize?: number;
-  workerId?: string;
+  /** Required: every later write is guarded on this identity. */
+  workerId: string;
+  /** Restrict a reclaim to the exact job it just failed, not a different due row. */
+  onlyJobId?: string;
   /** Milliseconds a claim is held before the reaper may take it. */
   leaseSeconds?: number;
 }
@@ -111,20 +123,27 @@ export interface ClaimOptions {
  */
 export async function claimPublishJobs(
   deps: PublishDeps,
-  options: ClaimOptions = {},
+  options: ClaimOptions,
 ): Promise<ClaimedPublishJob[]> {
   const now = options.now ?? new Date();
   const batchSize = options.batchSize ?? 10;
   const leaseSeconds = options.leaseSeconds ?? 120;
-  const workerId = options.workerId ?? null;
+  const onlyJob =
+    options.onlyJobId === undefined
+      ? undefined
+      : sql`${publishJobs.id} = ${options.onlyJobId}::uuid`;
 
-  const rows = await deps.db.transaction(async (tx) => {
+  // The claim UPDATE is guarded too, not just the SELECT that precedes it. The
+  // row lock only covers the transaction; an explicit guard is what makes a
+  // claim precise when a reclaim or a sweep races the same row.
+  const claimedIds = await deps.db.transaction(async (tx) => {
     const due = await tx.execute<{ id: string }>(sql`
       SELECT id::text AS id
         FROM publish_jobs
        WHERE status IN ('PENDING','SCHEDULED')
          AND scheduled_for <= ${now}
          AND (locked_until IS NULL OR locked_until < ${now})
+         AND (${onlyJob ?? sql`TRUE`})
        ORDER BY scheduled_for
        LIMIT ${batchSize}
        FOR UPDATE SKIP LOCKED
@@ -141,24 +160,32 @@ export async function claimPublishJobs(
     // The same trap is why `locked_until` is computed here rather than with
     // `make_interval(secs => $n)` - a bound parameter inside an interval
     // constructor is not an expression Postgres will accept either.
-    await tx
+    const updated = await tx
       .update(publishJobs)
       .set({
         status: 'PUBLISHING',
-        workerId,
+        workerId: options.workerId,
         heartbeatAt: now,
         lockedUntil: new Date(now.getTime() + leaseSeconds * 1_000),
         attempts: sql`${publishJobs.attempts} + 1`,
         updatedAt: now,
       })
-      .where(inArray(publishJobs.id, ids));
+      .where(
+        and(
+          inArray(publishJobs.id, ids),
+          sql`${publishJobs.status} IN ('PENDING','SCHEDULED')`,
+          or(isNull(publishJobs.lockedUntil), lte(publishJobs.lockedUntil, now)),
+          onlyJob,
+        ),
+      )
+      .returning({ id: publishJobs.id });
 
-    return ids;
+    return updated.map((row) => row.id);
   });
 
   const claimed: ClaimedPublishJob[] = [];
 
-  for (const id of rows) {
+  for (const id of claimedIds) {
     const full = await loadJob(deps.db, id);
 
     if (full === null) {
@@ -208,6 +235,25 @@ export function publishIdempotencyKey(jobId: string): string {
 }
 
 /**
+ * The ownership guard every write after a claim must carry.
+ *
+ * `status = PUBLISHING` matters as much as `worker_id`: after a successful
+ * publish the terminal row keeps no worker, and a redelivered snapshot must not
+ * be able to rewrite it. A row with no worker is never owned by anybody.
+ */
+export function ownedPublishCondition(job: PublishJobRow) {
+  if (job.workerId === null) {
+    return sql`FALSE`;
+  }
+
+  return and(
+    eq(publishJobs.id, job.id),
+    eq(publishJobs.status, 'PUBLISHING'),
+    eq(publishJobs.workerId, job.workerId),
+  );
+}
+
+/**
  * Publishes one job.
  *
  * The order below is the whole design. Each check comes before the action it
@@ -236,7 +282,12 @@ export async function publishJob(
   const alreadyThere = await adapter.findExternalPost(idempotencyKey);
 
   if (alreadyThere !== null) {
-    await markPublished(deps.db, job.id, alreadyThere.externalPostId, alreadyThere.externalUrl);
+    const owned = await markPublished(
+      deps.db,
+      job,
+      alreadyThere.externalPostId,
+      alreadyThere.externalUrl,
+    );
 
     return {
       jobId: job.id,
@@ -247,6 +298,7 @@ export async function publishJob(
       // earlier attempt by a worker that then died, and we found it rather than
       // making a second. `recovered` is the flag; the status says it too.
       recovered: true,
+      owned,
     };
   }
 
@@ -257,7 +309,7 @@ export async function publishJob(
       mediaKey: job.mediaKey,
     });
 
-    await markPublished(deps.db, job.id, result.externalPostId, result.externalUrl);
+    const owned = await markPublished(deps.db, job, result.externalPostId, result.externalUrl);
 
     return {
       jobId: job.id,
@@ -265,6 +317,7 @@ export async function publishJob(
       externalPostId: result.externalPostId,
       externalUrl: result.externalUrl,
       recovered: false,
+      owned,
     };
   } catch (error) {
     const reason = describePublishError(error);
@@ -272,7 +325,7 @@ export async function publishJob(
     const exhausted = attempts >= job.maxAttempts;
     const classification = error instanceof PublishError ? error.classification : 'TRANSIENT';
 
-    await deps.db
+    const updated = await deps.db
       .update(publishJobs)
       .set({
         // Terminal only when there is nothing left to try. A transient failure
@@ -281,9 +334,11 @@ export async function publishJob(
         error: reason,
         workerId: null,
         lockedUntil: null,
+        heartbeatAt: null,
         updatedAt: new Date(),
       })
-      .where(eq(publishJobs.id, job.id));
+      .where(ownedPublishCondition(job))
+      .returning({ id: publishJobs.id });
 
     return {
       jobId: job.id,
@@ -293,36 +348,43 @@ export async function publishJob(
       recovered: false,
       error: reason,
       errorClassification: classification,
+      owned: updated.length > 0,
     };
   }
 }
 
 /**
- * Records the external id in ONE transaction with the terminal status.
+ * Records the external id and terminal status in ONE guarded update.
  *
- * One transaction because the two must not disagree: a row that is PUBLISHED
- * with no id is a post nobody can find, and an id with no PUBLISHED status is a
- * post that will be published again.
+ * The update carries the lease owner and `external_post_id IS NULL`, so a stale
+ * worker cannot overwrite a newer owner's id. A row that is PUBLISHED with no id
+ * is a post nobody can find; an id with no PUBLISHED status is a post that will
+ * be published again - both halves have to land together.
  */
 async function markPublished(
   db: Database,
-  jobId: string,
+  job: PublishJobRow,
   externalPostId: string,
   externalUrl: string | null,
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const now = new Date();
+  const updated = await db
     .update(publishJobs)
     .set({
       status: 'PUBLISHED',
       externalPostId,
       externalUrl,
-      publishedAt: new Date(),
+      publishedAt: now,
       error: null,
       workerId: null,
       lockedUntil: null,
-      updatedAt: new Date(),
+      heartbeatAt: null,
+      updatedAt: now,
     })
-    .where(eq(publishJobs.id, jobId));
+    .where(and(ownedPublishCondition(job), isNull(publishJobs.externalPostId)))
+    .returning({ id: publishJobs.id });
+
+  return updated.length > 0;
 }
 
 /** Terminal failures: a message that says what to do, not what happened. */
@@ -349,14 +411,18 @@ export function describePublishError(error: unknown): string {
  * The same shape as the generation reaper, for the same reason: a worker killed
  * mid-publish leaves a row claiming to be in progress with nobody behind it.
  */
-export async function findStalePublishJobs(db: Database, limit = 50): Promise<PublishJobRow[]> {
+export async function findStalePublishJobs(
+  db: Database,
+  limit = 50,
+  at: Date = new Date(),
+): Promise<PublishJobRow[]> {
   return db
     .select()
     .from(publishJobs)
     .where(
       and(
         eq(publishJobs.status, 'PUBLISHING'),
-        or(isNull(publishJobs.lockedUntil), lte(publishJobs.lockedUntil, new Date())),
+        or(isNull(publishJobs.lockedUntil), lte(publishJobs.lockedUntil, at)),
       ),
     )
     .limit(limit);
