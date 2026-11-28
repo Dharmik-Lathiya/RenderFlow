@@ -503,6 +503,28 @@ the card is reviewed and the phase order is respected.
     key absent.
 - **Effort:** ~2 hours.
 
+### RF-17 — Stop Jest's leaked open handles (AUD-08/AUD-40)
+
+- **Problem:** both `pnpm test` and `pnpm test:int` finish green but Jest reports
+  "A worker process has failed to exit gracefully" / "did not exit one second
+  after the test run", so CI relies on force-exit and a genuinely leaked
+  connection can hide behind the noise.
+- **Evidence:** `MASTER_AUDIT.md` AUD-08/AUD-40; observed on every local run of
+  `pnpm test`, `pnpm test:coverage` and `pnpm test:int`. The audit suspects an
+  ioredis/BullMQ connection or an HTTP server left open after a suite.
+- **Impact:** slow, flaky teardown; a real leak in one suite makes every other
+  suite's output untrustworthy and can leave CI workers hanging.
+- **Fix plan:** run unit and integration Jest with `--detectOpenHandles` in band,
+  identify the owning suite, and close the resource in that suite's `afterAll`
+  (or fix the production module to close what it opens). Do not paper over it
+  with `--forceExit` or a global timeout.
+- **Acceptance criteria:**
+  - `pnpm test` and `pnpm test:int` complete without either open-handle warning;
+  - `--detectOpenHandles` reports no leaked handles for either config;
+  - suites still pass with the same test counts, and no production behavior or
+    assertion is weakened to silence the warning.
+- **Effort:** ~2 hours.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
