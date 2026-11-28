@@ -150,7 +150,7 @@ in §3. Attach a detail card in §3 before implementing any of them.
 | ID           | Issue                                                                           | Status     | Source                                       |
 | ------------ | ------------------------------------------------------------------------------- | ---------- | -------------------------------------------- |
 | CRED-05      | `partialRefund` for per-line-item settlement deferred; C11 only at ledger level | 🔴 OPEN    | `PROJECT.md:825-827`                         |
-| CRED-06      | No cancel endpoint; credits stay reserved until finish/refund/reaper            | 🔴 OPEN    | `CREDIT-SYSTEM.md:173-182`                   |
+| CRED-06      | No cancel endpoint; credits stay reserved until finish/refund/reaper            | ✅ FIXED   | RF-15 (`CREDIT-SYSTEM.md §7`)                |
 | SOC-03       | Token-refresh dedupe is per-process; two publishers can refresh one token       | 🔴 OPEN    | `PROJECT.md:1219-1225`                       |
 | SOC-04       | Publish rate limits are placeholders, not verified platform quotas              | 🔴 OPEN    | `PROJECT.md:1226-1228`                       |
 | SOC-05       | Partial publish (some targets only) is reported as `FAILED`                     | 🔴 OPEN    | `PROJECT.md:1229-1231`                       |
@@ -420,6 +420,9 @@ the card is reviewed and the phase order is respected.
 
 ### RF-15 — Cancel a generation job and release its reservation (CRED-06)
 
+- **Status:** ✅ FIXED — `POST /jobs/:jobId/cancel` releases the reservation
+  through `libs/credits`, stops stale workers at stage boundaries, and is
+  idempotent; a captured or otherwise terminal job is never refunded.
 - **Problem:** there is no API to cancel a `PENDING` or `PROCESSING` generation
   job. Reserved credits stay pinned until the worker finishes, exhausts retries,
   or the reaper gives up, and a client cannot stop work it no longer wants.

@@ -61,6 +61,16 @@ export class JobsController {
     return this.jobs.generate(user.id, postId, parsed.data, idempotencyKey);
   }
 
+  @RateLimitByUser(RATE_LIMIT_RULES.GENERATE_USER)
+  @Post('jobs/:jobId/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel an unfinished job; refunds its reservation exactly once',
+  })
+  cancel(@CurrentUser() user: AuthenticatedUser, @Param('jobId', uuidParam) jobId: string) {
+    return this.jobs.cancel(user.id, jobId);
+  }
+
   @Get('jobs/:jobId')
   @ApiOperation({ summary: 'Job status and completed stages' })
   get(@CurrentUser() user: AuthenticatedUser, @Param('jobId', uuidParam) jobId: string) {

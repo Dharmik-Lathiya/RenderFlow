@@ -1,5 +1,7 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
+  ERROR_CODES,
+  AppError,
   festivalJobPayloadSchema,
   festivalScriptSchema,
   isFestivalKind,
@@ -36,6 +38,32 @@ import {
   type LeaseConfig,
 } from './lease';
 import { TERMINAL_STAGE, isPipelineComplete, resumeStage, stagesFor } from './stage-machine';
+
+/**
+ * A worker observed that its job was cancelled while it was working.
+ *
+ * This is not a provider failure and not lease loss: the reservation has ALREADY
+ * been refunded by the cancel endpoint. Retrying would produce an asset nobody
+ * wants; refunding again would be a no-op but would mislabel the outcome as a
+ * failure. The worker stops, acks the queue message, and reports CANCELLED.
+ */
+export class JobCancelledError extends AppError {
+  constructor(jobId: string) {
+    super(ERROR_CODES.JOB_ALREADY_TERMINAL, `job ${jobId} was cancelled`, {
+      details: { jobId, status: 'CANCELLED' },
+    });
+    this.name = 'JobCancelledError';
+  }
+}
+
+export function isJobCancelled(error: unknown): boolean {
+  return (
+    error instanceof JobCancelledError ||
+    (error instanceof AppError &&
+      error.code === ERROR_CODES.JOB_ALREADY_TERMINAL &&
+      (error.details as { status?: unknown } | undefined)?.status === 'CANCELLED')
+  );
+}
 
 /**
  * The job runner (PROJECT.md section 12 Phase 4: "Stage machine
@@ -117,7 +145,13 @@ export interface JobRunDeps {
 }
 
 export type JobOutcome =
-  'COMPLETED' | 'FAILED' | 'ALREADY_SETTLED' | 'PARTIAL' | 'HANDED_OFF' | 'LEASE_LOST';
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'ALREADY_SETTLED'
+  | 'PARTIAL'
+  | 'HANDED_OFF'
+  | 'LEASE_LOST'
+  | 'CANCELLED';
 
 export interface JobRunResult {
   jobId: string;
@@ -135,7 +169,11 @@ export interface JobRunResult {
  * attempt should give the credits back. `failJob` is what the worker calls once
  * attempts are exhausted, or immediately for a `PERMANENT` error.
  */
-export async function runJob(deps: JobRunDeps, jobId: string): Promise<JobRunResult> {
+export async function runJob(
+  deps: JobRunDeps,
+  jobId: string,
+  onStage?: (stage: JobStage) => void,
+): Promise<JobRunResult> {
   const job = await loadJob(deps.db, jobId);
 
   if (job === null) {
@@ -230,6 +268,12 @@ export async function runJob(deps: JobRunDeps, jobId: string): Promise<JobRunRes
     for (const stage of owned) {
       signal?.throwIfAborted();
 
+      // The lease heartbeat notices cancellation within one heartbeat interval.
+      // A direct check at each stage boundary closes that window for the
+      // single-process/no-lease path and makes a cancel that lands between
+      // stages take effect before another provider is called at all.
+      await assertJobActive(deps.db, jobId);
+
       // A provider that ignores its own timeout must not keep this worker alive
       // after the lease is gone. Racing the stage await (rather than only
       // checking before it) is what makes a slow IMAGE call release control as
@@ -251,6 +295,7 @@ export async function runJob(deps: JobRunDeps, jobId: string): Promise<JobRunRes
       // event would strand the job with nobody left to run it.
       await recordStage(deps.db, { jobId, stage, kind, outputRef }, signal);
       stagesRun.push(stage);
+      onStage?.(stage);
     }
 
     signal?.throwIfAborted();
@@ -346,8 +391,13 @@ export async function failJob(
  * whole reason the two are separate.
  */
 export async function processJob(deps: JobRunDeps, jobId: string): Promise<JobRunResult> {
+  const stagesRun: JobStage[] = [];
+
   try {
-    return await runJob(deps, jobId);
+    const result = await runJob(deps, jobId, (stage) => {
+      stagesRun.push(stage);
+    });
+    return result;
   } catch (error) {
     const message = describeError(error);
 
@@ -355,7 +405,13 @@ export async function processJob(deps: JobRunDeps, jobId: string): Promise<JobRu
     // reservation, so refunding here would charge the user nothing for work
     // that is still being done - and retrying would race that owner.
     if (error instanceof LeaseLostError) {
-      return { jobId, outcome: 'LEASE_LOST', stagesRun: [], error: message };
+      return { jobId, outcome: 'LEASE_LOST', stagesRun, error: message };
+    }
+
+    // The cancel endpoint already refunded the reservation. Do not refund again
+    // and do not turn an intentional cancellation into a failed generation.
+    if (isJobCancelled(error)) {
+      return { jobId, outcome: 'CANCELLED', stagesRun, error: message };
     }
 
     const settled = await failJob(deps.db, jobId, message);
@@ -363,7 +419,7 @@ export async function processJob(deps: JobRunDeps, jobId: string): Promise<JobRu
     return {
       jobId,
       outcome: settled.refunded ? 'FAILED' : 'ALREADY_SETTLED',
-      stagesRun: [],
+      stagesRun,
       error: message,
     };
   }
@@ -582,6 +638,35 @@ async function loadJob(db: Database, jobId: string): Promise<JobRow | null> {
   return rows[0] ?? null;
 }
 
+/**
+ * Refuses to keep working on a job another path has settled.
+ *
+ * Cancellation sets a terminal status and refunds the reservation. A worker
+ * already inside a provider call cannot see that signal until the heartbeat
+ * tick, so stage boundaries re-read the durable row: no second provider call,
+ * checkpoint or hand-off event is written for work the user cancelled.
+ */
+async function assertJobActive(db: Database | DbTransaction, jobId: string): Promise<void> {
+  const rows = await db
+    .select({ status: generationJobs.status })
+    .from(generationJobs)
+    .where(eq(generationJobs.id, jobId))
+    .limit(1);
+
+  const row = rows[0];
+  if (row === undefined) {
+    throw new AppError(ERROR_CODES.JOB_NOT_FOUND, `job ${jobId} not found`);
+  }
+  if (row.status === 'CANCELLED') {
+    throw new JobCancelledError(jobId);
+  }
+  if (row.status === 'COMPLETED' || row.status === 'FAILED') {
+    throw new AppError(ERROR_CODES.JOB_ALREADY_TERMINAL, `job ${jobId} is already ${row.status}`, {
+      details: { jobId, status: row.status },
+    });
+  }
+}
+
 async function checkpointStages(db: Database, jobId: string): Promise<Set<JobStage>> {
   const rows = await db
     .select({ stage: jobCheckpoints.stage })
@@ -632,10 +717,26 @@ async function recordStage(
 
     signal?.throwIfAborted();
 
-    await tx
+    // A cancellation can commit between the stage work and this transaction.
+    // The guarded UPDATE is the decision: if the row is no longer active, no
+    // checkpoint, stage pointer or hand-off event is written. `assertJobActive`
+    // then classifies the no-op so the worker acks a cancel instead of retrying.
+    const active = await tx
       .update(generationJobs)
       .set({ stage: next, updatedAt: new Date() })
-      .where(eq(generationJobs.id, input.jobId));
+      .where(
+        and(
+          eq(generationJobs.id, input.jobId),
+          inArray(generationJobs.status, ['PENDING', 'PROCESSING']),
+          eq(generationJobs.refunded, 0),
+          eq(generationJobs.captured, 0),
+        ),
+      )
+      .returning({ id: generationJobs.id });
+
+    if (active.length === 0) {
+      await assertJobActive(tx, input.jobId);
+    }
 
     signal?.throwIfAborted();
 

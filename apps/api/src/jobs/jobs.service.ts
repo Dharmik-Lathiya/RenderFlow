@@ -1,8 +1,9 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { AppError, ERROR_CODES } from '@renderflow/common';
-import { reserveOnce } from '@renderflow/credits';
+import { AppError, ERROR_CODES, type WorkspaceRole } from '@renderflow/common';
+import { cancel as cancelReservation, reserveOnce } from '@renderflow/credits';
+import { createLogger } from '@renderflow/observability';
 import {
   brands,
   generationJobs,
@@ -25,6 +26,13 @@ import { ModerationService } from './moderation.service';
  *
  * Nothing here pushes to a queue (AGENTS.md rule 6): the relay does that.
  */
+
+let logger: ReturnType<typeof createLogger> | null = null;
+
+function log(): ReturnType<typeof createLogger> {
+  logger ??= createLogger({ service: 'jobs' });
+  return logger;
+}
 
 export const generateSchema = z.object({
   type: z.enum(['CAPTION', 'POSTER', 'CAROUSEL', 'REEL']),
@@ -50,6 +58,12 @@ export interface JobView {
   completedStages: string[];
   createdAt: string;
   finishedAt: string | null;
+}
+
+export interface CancelJobResult {
+  job: JobView;
+  /** True when the job was already cancelled by an earlier request. */
+  replayed: boolean;
 }
 
 @Injectable()
@@ -133,6 +147,47 @@ export class JobsService implements OnModuleInit {
     return { job, replayed: reservation.replayed };
   }
 
+  /**
+   * Cancels an unfinished job and returns its reserved credits.
+   *
+   * The refund and the terminal status are claimed by one guarded UPDATE inside
+   * `libs/credits`, in the same transaction as the wallet movement and ledger
+   * row. A second cancel finds the job already terminal and is a no-op; a
+   * completed job is refused rather than silently refunded.
+   */
+  async cancel(userId: string, jobId: string): Promise<CancelJobResult> {
+    const scoped = await this.scopeJob(userId, jobId, 'EDITOR');
+
+    const released = await this.db.transaction((tx) =>
+      cancelReservation(tx, jobId, 'job cancelled by user'),
+    );
+
+    const job = await this.view(jobId, userId);
+    if (!released.refunded && job.status !== 'CANCELLED') {
+      throw new AppError(
+        ERROR_CODES.JOB_ALREADY_TERMINAL,
+        `job ${jobId} is already ${job.status}`,
+        { details: { jobId, status: job.status } },
+      );
+    }
+
+    log().info(
+      {
+        event: 'job.cancelled',
+        userId,
+        workspaceId: scoped.workspaceId,
+        jobId,
+        creditsRefunded: released.amount,
+        replayed: !released.refunded,
+      },
+      released.refunded
+        ? 'Generation cancelled and credits refunded'
+        : 'Cancel replay acknowledged',
+    );
+
+    return { job, replayed: !released.refunded };
+  }
+
   /** Reads a job, refusing a caller who cannot see its workspace. */
   async get(userId: string, jobId: string): Promise<JobView> {
     await this.assertCanSee(userId, jobId);
@@ -171,9 +226,19 @@ export class JobsService implements OnModuleInit {
   }
 
   private async assertCanSee(userId: string, jobId: string): Promise<void> {
-    await this.access.scope({
+    await this.scopeJob(userId, jobId);
+  }
+
+  /** Resolves a job's workspace and verifies the caller's capability. */
+  private async scopeJob(
+    userId: string,
+    jobId: string,
+    required?: WorkspaceRole,
+  ): Promise<{ workspaceId: string }> {
+    return this.access.scope({
       userId,
       resource: 'job',
+      required,
       lookup: async (db) => {
         const rows = await db
           .select({ workspaceId: brands.workspaceId, id: generationJobs.id })

@@ -6,7 +6,7 @@ import {
   MockTextProvider,
   MockTtsProvider,
 } from '@renderflow/ai';
-import { getBalance, reconcileUser, reserve } from '@renderflow/credits';
+import { cancel, getBalance, reconcileUser, reserve } from '@renderflow/credits';
 import { describeError, failJob, processJob, runJob } from '@renderflow/jobs';
 import {
   creditLedger,
@@ -496,6 +496,70 @@ describe('job runner (Phase 4 DoD)', () => {
       // The content work is genuinely wasted here, and the user still gets their
       // credits back - a half-finished reel is not a thing we charge for.
       await expect(walletOf(db, user.id)).resolves.toEqual({ available: 50, reserved: 0 });
+    });
+  });
+
+  describe('CRED-06: cancellation during work', () => {
+    it('stops before checkpoint or capture when a provider finishes after cancel', async () => {
+      const user = await createUserWithBonus(db, { bonus: 50 });
+      const jobId = await createJob(user.id, 'CAPTION');
+
+      let markStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+      const base = deps();
+      const text = base.providers.text;
+      // The mock provider's methods live on its prototype, so a plain object
+      // spread would drop them. Delegate explicitly to keep a full TextProvider.
+      const gatedText = {
+        name: text.name,
+        plan: (input: Parameters<typeof text.plan>[0]) => text.plan(input),
+        caption: async (input: Parameters<typeof text.caption>[0]) => {
+          markStarted();
+          await gate;
+          return text.caption(input);
+        },
+        script: (input: Parameters<typeof text.script>[0]) => text.script(input),
+        festivalCopy: (input: Parameters<typeof text.festivalCopy>[0]) => text.festivalCopy(input),
+      };
+
+      const running = processJob(
+        { ...base, providers: { ...base.providers, text: gatedText } },
+        jobId,
+      );
+
+      // The provider is inside SCRIPT when the user cancels. Its result arrives
+      // afterwards, which is exactly the race a checkpoint guard has to survive.
+      await started;
+      await db.transaction((tx) => cancel(tx, jobId, 'cancelled mid-stage'));
+      release();
+
+      const result = await running;
+      expect(result).toMatchObject({ jobId, outcome: 'CANCELLED', stagesRun: [] });
+      await expect(checkpointsOf(jobId)).resolves.toEqual([]);
+      await expect(jobRow(jobId)).resolves.toMatchObject({
+        status: 'CANCELLED',
+        refunded: 1,
+        captured: 0,
+      });
+      await expect(walletOf(db, user.id)).resolves.toEqual({ available: 50, reserved: 0 });
+
+      const entries = await db
+        .select({ entryType: creditLedger.entryType })
+        .from(creditLedger)
+        .where(eq(creditLedger.userId, user.id));
+      expect(entries.filter((e) => e.entryType === 'REFUND')).toHaveLength(1);
+      expect(entries.filter((e) => e.entryType === 'CAPTURE')).toHaveLength(0);
+
+      // A redelivered queue event is a no-op: the reservation is already settled.
+      const replay = await runJob(deps(), jobId);
+      expect(replay).toMatchObject({ outcome: 'ALREADY_SETTLED', stagesRun: [] });
     });
   });
 

@@ -60,6 +60,7 @@ describe('domain paths are documented', () => {
     { method: 'GET', path: '/posts/{postId}/publishes' },
     { method: 'GET', path: '/posts/{postId}/assets' },
     { method: 'GET', path: '/jobs/{jobId}' },
+    { method: 'POST', path: '/jobs/{jobId}/cancel' },
     { method: 'POST', path: '/assets/uploads' },
     { method: 'POST', path: '/assets/{assetId}/confirm' },
     { method: 'GET', path: '/assets/{assetId}/download' },

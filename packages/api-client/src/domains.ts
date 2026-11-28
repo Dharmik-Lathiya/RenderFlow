@@ -11,6 +11,7 @@ import {
   brandSchema,
   campaignAnalyticsSchema,
   campaignSchema,
+  cancelJobResponseSchema,
   connectAccountRequestSchema,
   createBrandRequestSchema,
   createCampaignRequestSchema,
@@ -47,6 +48,7 @@ import {
   type Brand,
   type Campaign,
   type CampaignAnalytics,
+  type CancelJobResponse,
   type ConnectAccountRequest,
   type CreditsResponse,
   type DlqJob,
@@ -220,6 +222,7 @@ export interface DomainClient {
 
   jobs: {
     detail(jobId: string, options?: RequestOptions): Promise<Job>;
+    cancel(jobId: string, options?: RequestOptions): Promise<CancelJobResponse>;
   };
 
   assets: {
@@ -437,6 +440,12 @@ export function createApiClient(options: RenderFlowClientOptions): DomainClient 
     jobs: {
       detail: (jobId, opts) =>
         parse(() => transport.get(`/jobs/${jobId}`, opts), jobSchema, 'jobs.detail'),
+      cancel: (jobId, opts) =>
+        parse(
+          () => transport.post(`/jobs/${jobId}/cancel`, undefined, opts),
+          cancelJobResponseSchema,
+          'jobs.cancel',
+        ),
     },
 
     assets: {

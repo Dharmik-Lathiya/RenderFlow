@@ -770,6 +770,28 @@
         "tags": ["jobs"]
       }
     },
+    "/jobs/{jobId}/cancel": {
+      "post": {
+        "operationId": "JobsController_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Cancel an unfinished job; refunds its reservation exactly once",
+        "tags": ["jobs"]
+      }
+    },
     "/jobs/{jobId}/events": {
       "get": {
         "operationId": "JobsController_events",

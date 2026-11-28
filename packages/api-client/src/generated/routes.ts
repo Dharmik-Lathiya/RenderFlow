@@ -151,6 +151,9 @@ export type RouteMap = {
   readonly '/jobs/{jobId}': {
     readonly get: ApiOperation;
   };
+  readonly '/jobs/{jobId}/cancel': {
+    readonly post: ApiOperation;
+  };
   readonly '/jobs/{jobId}/events': {
     readonly get: ApiOperation;
   };
@@ -277,6 +280,7 @@ export const ROUTE_PATHS = [
   '/health/live',
   '/health/ready',
   '/jobs/{jobId}',
+  '/jobs/{jobId}/cancel',
   '/jobs/{jobId}/events',
   '/me',
   '/metrics',
@@ -727,6 +731,16 @@ export const ROUTES: RouteMap = {
       pathParams: [{ name: 'jobId', required: true }],
       query: [],
       hasBody: false,
+      response: undefined as unknown,
+      request: undefined as unknown,
+    },
+  },
+  '/jobs/{jobId}/cancel': {
+    post: {
+      summary: 'Cancel an unfinished job; refunds its reservation exactly once',
+      pathParams: [{ name: 'jobId', required: true }],
+      query: [],
+      hasBody: true,
       response: undefined as unknown,
       request: undefined as unknown,
     },

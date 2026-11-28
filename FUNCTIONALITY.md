@@ -80,6 +80,11 @@ PLAN → SCRIPT → IMAGE → VOICE → RENDER
   library.
 - Credits are reserved before work starts. Success captures the reservation;
   exhaustion of retries or a permanent failure refunds it.
+- A workspace editor can cancel a pending or processing job with
+  `POST /jobs/:id/cancel`. Cancellation returns the reservation exactly once,
+  marks the job `CANCELLED`, and stops a worker at its next stage boundary so
+  no further checkpoint or capture can occur. A completed job cannot be
+  cancelled or refunded.
 - The `mock` provider is deterministic and supports `FAIL_STAGE`, `FAIL_RATE`
   and `MOCK_LATENCY_MS` for demos and tests.
 - Real OpenAI/Anthropic text, Replicate/Fal image, ElevenLabs/OpenAI TTS,
@@ -145,7 +150,9 @@ reel.
   `(reference_type, reference_id, entry_type)`.
 - Prices come from `pricing_rules`, never from the client or hardcoded logic.
 - Refund is a no-op after capture; duplicate refund attempts cannot create a
-  second ledger row.
+  second ledger row. Cancellation uses the same guarded settlement with a
+  `CANCELLED` terminal status, so a cancel and a capture racing on one job have
+  exactly one winner.
 - `reconcile()` compares wallet buckets against the ledger; the endpoint exists,
   but no scheduler runs it hourly yet.
 
@@ -223,20 +230,20 @@ deployed Neon project.
 All routes below are under `/api/v1` unless marked otherwise. The typed client
 in `packages/api-client` is regenerated from the API's OpenAPI document.
 
-| Domain               | Routes                                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Auth and users       | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/me`, `/me`, forgot/reset/verify/resend routes             |
-| Workspaces           | `GET                                                                                                                                                   | POST /workspaces`, `GET /workspaces/:id`, `GET                                                | POST /workspaces/:id/members`, `DELETE /workspaces/:id/members/:userId` |
-| Credits              | `GET /credits`, `GET /credits/pricing`, `POST /credits/top-up` (disabled by default), admin adjust/reconcile                                           |
-| Studio               | `/brands`, `/brands/:id`, `/brands/:id/campaigns`, `/campaigns`, `/campaigns/:id`, `/campaigns/:id/posts`, `/posts`, `/posts/:id`, `/posts/:id/assets` |
-| Generation           | `POST /posts/:id/generate`, `GET /jobs/:id`, `GET /jobs/:id/events`, festival estimate/occasions/templates, `POST /campaigns/:id/festival`             |
-| Approval and publish | `POST /posts/:id/approve`, `POST                                                                                                                       | PATCH /posts/:id/schedule`, `GET /posts/:id/publishes`, social accounts, admin publish replay |
-| Assets               | `POST /assets/uploads`, `POST /assets/:id/confirm`, `GET /assets/:id/download`, `DELETE /assets/:id`                                                   |
-| Notifications        | `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`                              |
-| Analytics            | `GET /analytics/overview`, `GET /analytics/campaigns/:campaignId`                                                                                      |
-| Admin                | `/admin/dlq*`, `/admin/credits/adjust`, `/admin/reconcile`, `/admin/publish/:jobId/replay`                                                             |
-| Neon                 | `/neon/status`, `/neon/auth/verify`, `/neon/gateway/models`, `/neon/function/hello`, `/neon/realtime/job/:jobId`                                       |
-| Unversioned          | `/health/live`, `/health/ready`, `/metrics`, `/docs-json`                                                                                              |
+| Domain               | Routes                                                                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth and users       | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/me`, `/me`, forgot/reset/verify/resend routes                          |
+| Workspaces           | `GET                                                                                                                                                                | POST /workspaces`, `GET /workspaces/:id`, `GET                                                | POST /workspaces/:id/members`, `DELETE /workspaces/:id/members/:userId` |
+| Credits              | `GET /credits`, `GET /credits/pricing`, `POST /credits/top-up` (disabled by default), admin adjust/reconcile                                                        |
+| Studio               | `/brands`, `/brands/:id`, `/brands/:id/campaigns`, `/campaigns`, `/campaigns/:id`, `/campaigns/:id/posts`, `/posts`, `/posts/:id`, `/posts/:id/assets`              |
+| Generation           | `POST /posts/:id/generate`, `POST /jobs/:id/cancel`, `GET /jobs/:id`, `GET /jobs/:id/events`, festival estimate/occasions/templates, `POST /campaigns/:id/festival` |
+| Approval and publish | `POST /posts/:id/approve`, `POST                                                                                                                                    | PATCH /posts/:id/schedule`, `GET /posts/:id/publishes`, social accounts, admin publish replay |
+| Assets               | `POST /assets/uploads`, `POST /assets/:id/confirm`, `GET /assets/:id/download`, `DELETE /assets/:id`                                                                |
+| Notifications        | `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`                                           |
+| Analytics            | `GET /analytics/overview`, `GET /analytics/campaigns/:campaignId`                                                                                                   |
+| Admin                | `/admin/dlq*`, `/admin/credits/adjust`, `/admin/reconcile`, `/admin/publish/:jobId/replay`                                                                          |
+| Neon                 | `/neon/status`, `/neon/auth/verify`, `/neon/gateway/models`, `/neon/function/hello`, `/neon/realtime/job/:jobId`                                                    |
+| Unversioned          | `/health/live`, `/health/ready`, `/metrics`, `/docs-json`                                                                                                           |
 
 ---
 

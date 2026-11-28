@@ -81,6 +81,7 @@ export async function ledgerOf(
     amount: number;
     referenceType: string | null;
     referenceId: string | null;
+    note: string | null;
   }>
 > {
   return db
@@ -89,6 +90,7 @@ export async function ledgerOf(
       amount: creditLedger.amount,
       referenceType: creditLedger.referenceType,
       referenceId: creditLedger.referenceId,
+      note: creditLedger.note,
     })
     .from(creditLedger)
     .where(eq(creditLedger.userId, userId))

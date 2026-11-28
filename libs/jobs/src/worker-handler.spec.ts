@@ -1,5 +1,7 @@
 import { ProviderError } from '@renderflow/ai';
+import { AppError, ERROR_CODES } from '@renderflow/common';
 
+import { isJobCancelled, JobCancelledError } from './runner';
 import { isFinalAttempt, isPermanent, parseGenerationJob } from './worker-handler';
 
 /**
@@ -71,6 +73,27 @@ describe('isPermanent', () => {
   it('is false for something that is not an error at all', () => {
     expect(isPermanent(null)).toBe(false);
     expect(isPermanent('nope')).toBe(false);
+  });
+});
+
+describe('isJobCancelled', () => {
+  it('recognises the runner cancellation error', () => {
+    expect(isJobCancelled(new JobCancelledError('job-1'))).toBe(true);
+  });
+
+  it('recognises the serialised shape without relying on the class instance', () => {
+    const error = new AppError(ERROR_CODES.JOB_ALREADY_TERMINAL, 'already cancelled', {
+      details: { jobId: 'job-1', status: 'CANCELLED' },
+    });
+    expect(isJobCancelled(error)).toBe(true);
+  });
+
+  it('does not treat an ordinary terminal job as a cancellation', () => {
+    const error = new AppError(ERROR_CODES.JOB_ALREADY_TERMINAL, 'already completed', {
+      details: { jobId: 'job-1', status: 'COMPLETED' },
+    });
+    expect(isJobCancelled(error)).toBe(false);
+    expect(isJobCancelled(new Error('boom'))).toBe(false);
   });
 });
 

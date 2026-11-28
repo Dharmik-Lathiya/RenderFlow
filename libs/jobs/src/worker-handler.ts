@@ -5,7 +5,7 @@ import { ProviderError } from '@renderflow/ai';
 import { generationJobs } from '@renderflow/db';
 
 import { isLeaseLost } from './lease';
-import { describeError, failJob, runJob, type JobRunDeps } from './runner';
+import { describeError, failJob, isJobCancelled, runJob, type JobRunDeps } from './runner';
 
 /**
  * The BullMQ processor for a `job.created` event.
@@ -100,6 +100,13 @@ export async function handleGenerationJob(
     // retrying here would race that worker and could settle the same credits
     // twice. Acknowledge the queue message and walk away.
     if (isLeaseLost(error)) {
+      return;
+    }
+
+    // A cancelled job has already been refunded by the API. The queue event is
+    // stale, so acknowledging it is the only correct action: retrying would
+    // redo unwanted work and failing it would refund a second time.
+    if (isJobCancelled(error)) {
       return;
     }
 

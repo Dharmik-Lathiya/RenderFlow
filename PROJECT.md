@@ -495,6 +495,7 @@ Posts:     GET/POST /posts (GET filters scheduled posts by workspace and range)
            GET/PATCH /posts/:id | POST /posts/:id/generate | POST /posts/:id/approve
            POST/PATCH/DELETE /posts/:id/schedule | GET /posts/:id/publishes | GET /posts/:id/assets
 Jobs:      GET  /jobs/:id | GET /jobs/:id/events (SSE live progress)
+           POST /jobs/:id/cancel (release reservation; CANCELLED is terminal)
 Assets:    POST /assets/uploads | POST /assets/:id/confirm | GET /assets/:id/download | DELETE /assets/:id
 Social:    GET/POST /social-accounts | DELETE /social-accounts/:id
 Notify:    GET  /notifications | GET /notifications/unread-count
@@ -930,7 +931,10 @@ DoD verified against a real Postgres (`tests/integration/job-runner.spec.ts`,
 reserves 30 (`available 20, reserved 30`), checkpoints all five stages in order,
 and ends in capture (`reserved 0, available 20`, exactly one `CAPTURE` row); a
 forced failure at any stage ends in refund (back to 50, one `REFUND` row); the
-wallet still reconciles to zero drift afterwards.
+wallet still reconciles to zero drift afterwards. `POST /jobs/:id/cancel` was
+added later (CRED-06): it settles a live reservation as `CANCELLED` in one
+guarded transaction, and the runner rechecks the job at each stage boundary so
+a worker already inside a provider call cannot checkpoint or capture afterwards.
 
 Decisions worth carrying forward:
 

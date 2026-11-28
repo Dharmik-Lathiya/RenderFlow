@@ -185,6 +185,12 @@ export const generateResponseSchema = z.object({
   replayed: z.boolean(),
 });
 
+/** `replayed` is true when an earlier cancel already settled the job. */
+export const cancelJobResponseSchema = z.object({
+  job: jobSchema,
+  replayed: z.boolean(),
+});
+
 // --- assets ---------------------------------------------------------------
 
 export const assetSchema = z.object({
@@ -382,6 +388,7 @@ export type UpdatePostRequest = z.infer<typeof updatePostRequestSchema>;
 export type GenerateRequest = z.infer<typeof generateRequestSchema>;
 export type Job = z.infer<typeof jobSchema>;
 export type GenerateResponse = z.infer<typeof generateResponseSchema>;
+export type CancelJobResponse = z.infer<typeof cancelJobResponseSchema>;
 export type Asset = z.infer<typeof assetSchema>;
 export type PresignedUpload = z.infer<typeof presignedUploadSchema>;
 export type PresignedDownload = z.infer<typeof presignedDownloadSchema>;

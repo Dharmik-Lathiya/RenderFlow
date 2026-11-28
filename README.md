@@ -228,6 +228,9 @@ Credits are the part of this project worth reading first.
 4. **Capture on success** — `reserved` is released and the credits are spent.
 5. **Refund on failure** — after retries are exhausted or on a permanent error,
    `reserved → available`, idempotent via `UNIQUE(reference_type, reference_id, entry_type)`.
+   `POST /jobs/:id/cancel` uses the same guarded settlement with a `CANCELLED`
+   terminal status, so a user can reclaim a reservation without waiting for the
+   worker; a captured job is never refunded.
 6. **Only `libs/credits` may write to `wallets` or `credit_ledger`.** No other module
    runs SQL against those tables.
 7. **Every movement is an append-only ledger row.** Wallet columns are caches, and
@@ -268,6 +271,7 @@ signup ──► available:50
 reserve(30) ──► available:20, reserved:30
   success ──► reserved:0                  (CAPTURE)
   failure ──► available:50, reserved:0    (REFUND)
+  cancel  ──► available:50, reserved:0    (REFUND, status CANCELLED)
 ```
 
 ### Festival marketing

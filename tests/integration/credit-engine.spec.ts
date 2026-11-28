@@ -5,6 +5,7 @@ import {
   DEFAULT_PRICES,
   adjust,
   assertPricingComplete,
+  cancel,
   capture,
   getBalance,
   listPrices,
@@ -484,6 +485,93 @@ describe('credit engine (C3-C12)', () => {
         .catch((error: unknown) => error);
 
       expect(pgText(await violation)).toMatch(/generation_jobs_not_captured_and_refunded/);
+    });
+  });
+
+  describe('CRED-06: cancel an unfinished job', () => {
+    it('returns the reservation once and marks the job CANCELLED', async () => {
+      const user = await createUserWithBonus(db, { bonus: BONUS });
+      const reservation = await inTransaction((tx) =>
+        reserve(tx, { userId: user.id, kind: 'REEL', workspaceId: WORKSPACE_ID }),
+      );
+
+      const first = await inTransaction((tx) =>
+        cancel(tx, reservation.jobId, 'cancelled by the user'),
+      );
+
+      expect(first).toEqual({ refunded: true, amount: 30 });
+      await expect(walletOf(db, user.id)).resolves.toEqual({ available: BONUS, reserved: 0 });
+      await expect(jobsOf(db, user.id)).resolves.toMatchObject([
+        { id: reservation.jobId, status: 'CANCELLED', refunded: 1, captured: 0 },
+      ]);
+
+      const refunds = (await ledgerOf(db, user.id)).filter((r) => r.entryType === 'REFUND');
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0]?.note).toBe('cancelled by the user');
+      expect((await pendingOutbox(db)).filter((e) => e.eventType === 'credits.refunded')).toEqual([
+        { eventType: 'credits.refunded', aggregateId: reservation.jobId },
+      ]);
+    });
+
+    it('is idempotent and never overrides another terminal settlement', async () => {
+      const user = await createUserWithBonus(db, { bonus: BONUS });
+      const active = await inTransaction((tx) =>
+        reserve(tx, { userId: user.id, kind: 'REEL', workspaceId: WORKSPACE_ID }),
+      );
+      const alreadyFailed = await inTransaction((tx) =>
+        reserve(tx, { userId: user.id, kind: 'CAPTION', workspaceId: WORKSPACE_ID }),
+      );
+      const captured = await inTransaction((tx) =>
+        reserve(tx, { userId: user.id, kind: 'POSTER', workspaceId: WORKSPACE_ID }),
+      );
+
+      await inTransaction((tx) => refund(tx, alreadyFailed.jobId, 'provider failed'));
+      await inTransaction((tx) => capture(tx, captured.jobId));
+
+      const first = await inTransaction((tx) => cancel(tx, active.jobId));
+      const second = await inTransaction((tx) => cancel(tx, active.jobId));
+      const onFailed = await inTransaction((tx) => cancel(tx, alreadyFailed.jobId));
+      const onCaptured = await inTransaction((tx) => cancel(tx, captured.jobId));
+
+      expect(first.refunded).toBe(true);
+      expect(second).toEqual({ refunded: false, amount: 0 });
+      expect(onFailed).toEqual({ refunded: false, amount: 0 });
+      expect(onCaptured).toEqual({ refunded: false, amount: 0 });
+
+      const jobs = await jobsOf(db, user.id);
+      expect(jobs.find((job) => job.id === alreadyFailed.jobId)).toMatchObject({
+        status: 'FAILED',
+      });
+      expect(jobs.find((job) => job.id === captured.jobId)).toMatchObject({
+        status: 'COMPLETED',
+        captured: 1,
+      });
+
+      await expect(reconcileUser(db, user.id)).resolves.toMatchObject({ drifted: false });
+    });
+
+    it('settles only once when cancel races capture', async () => {
+      const user = await createUserWithBonus(db, { bonus: BONUS });
+      const reservation = await inTransaction((tx) =>
+        reserve(tx, { userId: user.id, kind: 'REEL', workspaceId: WORKSPACE_ID }),
+      );
+
+      const [cancelled, captured] = await Promise.all([
+        inTransaction((tx) => cancel(tx, reservation.jobId)),
+        inTransaction((tx) => capture(tx, reservation.jobId)),
+      ]);
+
+      expect([cancelled.refunded, captured.captured].filter(Boolean)).toHaveLength(1);
+      await expect(walletOf(db, user.id)).resolves.toMatchObject({ reserved: 0 });
+      await expect(reconcileUser(db, user.id)).resolves.toMatchObject({ drifted: false });
+
+      const entries = await ledgerOf(db, user.id);
+      expect(entries.filter((e) => e.entryType === 'REFUND')).toHaveLength(
+        cancelled.refunded ? 1 : 0,
+      );
+      expect(entries.filter((e) => e.entryType === 'CAPTURE')).toHaveLength(
+        captured.captured ? 1 : 0,
+      );
     });
   });
 

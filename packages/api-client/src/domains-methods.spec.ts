@@ -250,6 +250,12 @@ const CASES: Case[] = [
     call: (api) => api.jobs.detail('j1'),
   },
   {
+    name: 'jobs.cancel',
+    method: 'POST',
+    path: '/jobs/j1/cancel',
+    call: (api) => api.jobs.cancel('j1'),
+  },
+  {
     name: 'assets.requestUpload',
     method: 'POST',
     path: '/assets/uploads',

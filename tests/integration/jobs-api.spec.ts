@@ -8,9 +8,9 @@ import {
   MockTtsProvider,
 } from '@renderflow/ai';
 import { failJob, processJob } from '@renderflow/jobs';
-import { TEST_PASSWORD, uniqueEmail } from './helpers/auth-fixtures';
+import { TEST_PASSWORD, ledgerOf, uniqueEmail, walletOf } from './helpers/auth-fixtures';
 import { createTestApp, type TestApp } from './helpers/app-harness';
-import { seedPricing } from './helpers/credit-fixtures';
+import { pendingOutbox, seedPricing } from './helpers/credit-fixtures';
 import { fakeStorage } from './helpers/fake-storage';
 import {
   setupTestDatabase,
@@ -460,6 +460,83 @@ describe('jobs API (Phase 4)', () => {
 
       const res = await asUser(acct).get(`/api/v1/jobs/${jobId}`);
       expect(res.body).toMatchObject({ status: 'FAILED', refunded: true, captured: false });
+    });
+  });
+
+  describe('POST /jobs/:id/cancel', () => {
+    it('refunds an active job once and reports the terminal status', async () => {
+      const acct = await account('cancel');
+      const postId = await postFor(acct, 'REEL');
+      const created = await generate(acct, postId, { type: 'REEL' });
+      const jobId = created.body.job.id as string;
+
+      await expect(walletOf(db, acct.userId)).resolves.toEqual({ available: 20, reserved: 30 });
+
+      const first = await asUser(acct).post(`/api/v1/jobs/${jobId}/cancel`);
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({
+        replayed: false,
+        job: { id: jobId, status: 'CANCELLED', refunded: true, captured: false },
+      });
+
+      await expect(walletOf(db, acct.userId)).resolves.toEqual({ available: 50, reserved: 0 });
+      const refunds = (await ledgerOf(db, acct.userId)).filter((r) => r.entryType === 'REFUND');
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0]?.note).toBe('job cancelled by user');
+      expect((await pendingOutbox(db)).filter((e) => e.eventType === 'credits.refunded')).toEqual([
+        { eventType: 'credits.refunded', aggregateId: jobId },
+      ]);
+
+      const second = await asUser(acct).post(`/api/v1/jobs/${jobId}/cancel`);
+      expect(second.status).toBe(200);
+      expect(second.body.replayed).toBe(true);
+      await expect(walletOf(db, acct.userId)).resolves.toEqual({ available: 50, reserved: 0 });
+      expect(
+        (await ledgerOf(db, acct.userId)).filter((r) => r.entryType === 'REFUND'),
+      ).toHaveLength(1);
+    });
+
+    it('refuses a stranger and a VIEWER', async () => {
+      const owner = await account('cancel-owner');
+      const viewer = await account('cancel-viewer');
+      const stranger = await account('cancel-stranger');
+      const postId = await postFor(owner, 'REEL');
+      const created = await generate(owner, postId, { type: 'REEL' });
+      const jobId = created.body.job.id as string;
+
+      const added = await app
+        .http()
+        .post(`/api/v1/workspaces/${owner.workspaceId}/members`)
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .send({ userId: viewer.userId, role: 'VIEWER' });
+      expect(added.status).toBe(201);
+
+      const asViewer = await asUser(viewer).post(`/api/v1/jobs/${jobId}/cancel`);
+      const asStranger = await asUser(stranger).post(`/api/v1/jobs/${jobId}/cancel`);
+
+      expect(asViewer.status).toBe(403);
+      expect(asStranger.status).toBe(403);
+      await expect(walletOf(db, owner.userId)).resolves.toEqual({ available: 20, reserved: 30 });
+      await expect(
+        db.select().from(generationJobs).where(eq(generationJobs.id, jobId)),
+      ).resolves.toMatchObject([{ status: 'PENDING', refunded: 0 }]);
+    });
+
+    it('refuses a completed job instead of refunding it', async () => {
+      const acct = await account('cancel-complete');
+      const postId = await postFor(acct, 'CAPTION');
+      const created = await generate(acct, postId, { type: 'CAPTION' });
+      const jobId = created.body.job.id as string;
+      await runJobNow(jobId);
+
+      const res = await asUser(acct).post(`/api/v1/jobs/${jobId}/cancel`);
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('JOB_ALREADY_TERMINAL');
+      await expect(walletOf(db, acct.userId)).resolves.toEqual({ available: 49, reserved: 0 });
+      const entries = await ledgerOf(db, acct.userId);
+      expect(entries.filter((e) => e.entryType === 'CAPTURE')).toHaveLength(1);
+      expect(entries.filter((e) => e.entryType === 'REFUND')).toHaveLength(0);
     });
   });
 });

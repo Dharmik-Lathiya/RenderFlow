@@ -172,14 +172,27 @@ If user has only 30 credits and tries poster + reel:
 
 ## 7. What if user cancels mid-generation?
 
-There is no cancel endpoint in the current system. Credits stay reserved until:
+`POST /api/v1/jobs/:jobId/cancel` (workspace `EDITOR` or `OWNER`) settles an
+unfinished job immediately. The endpoint calls `libs/credits.cancel()`, which
+claims the job with one guarded `UPDATE ... WHERE status IN ('PENDING',
+'PROCESSING') AND refunded = 0 AND captured = 0`, returns the reserved credits,
+appends one `REFUND` ledger row, emits one `credits.refunded` outbox event, and
+sets the job to `CANCELLED` — all in one transaction. A second cancel is an
+idempotent no-op; a captured or already-failed job returns
+`409 JOB_ALREADY_TERMINAL` and is never refunded. A cancel racing a capture has
+exactly one winner: both paths are guarded on the same flags.
+
+The runner re-reads the job at every stage boundary and guards its checkpoint
+write on an active, unsettled row. A worker already inside a provider call when
+the cancel commits therefore writes no checkpoint, emits no hand-off event, and
+captures nothing; its queue message is acknowledged rather than retried or
+refunded again.
+
+Without a cancel, credits otherwise stay reserved until:
 
 - The job completes → capture
 - The job exhausts retries → refund
 - The reaper finds an expired lease → requeues the job
-
-This is consistent with how all other job kinds work. Adding a cancel endpoint
-is a future improvement (tracked separately).
 
 ---
 

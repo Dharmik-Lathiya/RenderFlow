@@ -1,5 +1,5 @@
-import { and, eq, sql } from 'drizzle-orm';
-import { InsufficientCreditsError } from '@renderflow/common';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { InsufficientCreditsError, type JobStatus } from '@renderflow/common';
 import type { GenerationKind } from '@renderflow/common';
 import { creditLedger, generationJobs, outboxEvents, wallets, type Database } from '@renderflow/db';
 
@@ -211,33 +211,51 @@ export async function reserveOnce(db: Database, input: ReserveInput): Promise<Re
   }
 }
 
+/** Terminal states a reservation may be released into. */
+type ReleaseStatus = Extract<JobStatus, 'FAILED' | 'CANCELLED'>;
+
+interface ReleaseOptions {
+  terminalStatus: ReleaseStatus;
+  note: string;
+  /** When set, only jobs in these states may be released. */
+  from?: readonly JobStatus[];
+}
+
+export interface ReservationRelease {
+  refunded: boolean;
+  amount: number;
+}
+
 /**
- * Refunds a failed job.
+ * Shared settlement for a failed or cancelled job.
  *
  * Idempotent by construction (tests C7, C8): the job row's `refunded` flag is
  * claimed with a guarded UPDATE, and only the caller that flips zero rows to one
- * may move credits. A reaper and a worker racing on the same job produce one
- * refund between them, not two.
+ * may move credits. A worker, a reaper and a client racing on the same job
+ * produce one refund between them, not three.
  *
- * A job that has already been captured is refused outright (test C9): the user
+ * A job that has already been captured is never released (test C9): the user
  * paid for it, and returning the credits would mint credits from nothing.
  */
-export async function refund(
+async function releaseReservation(
   tx: CreditTransaction,
   jobId: string,
-  reason?: string,
-): Promise<{ refunded: boolean; amount: number }> {
-  // Claim the refund. `refunded = false AND captured = false` means:
-  //   - already refunded -> no-op (C8);
-  //   - already captured  -> no-op, and the caller is told why (C9).
+  options: ReleaseOptions,
+): Promise<ReservationRelease> {
   const claimed = await tx
     .update(generationJobs)
-    .set({ refunded: 1, status: 'FAILED', finishedAt: new Date(), error: reason ?? null })
+    .set({
+      refunded: 1,
+      status: options.terminalStatus,
+      finishedAt: new Date(),
+      error: options.note,
+    })
     .where(
       and(
         eq(generationJobs.id, jobId),
         eq(generationJobs.refunded, 0),
         eq(generationJobs.captured, 0),
+        ...(options.from === undefined ? [] : [inArray(generationJobs.status, [...options.from])]),
       ),
     )
     .returning({ userId: generationJobs.userId, cost: generationJobs.creditsReserved });
@@ -245,9 +263,9 @@ export async function refund(
   const job = claimed[0];
 
   if (job === undefined) {
-    // Either already refunded, or captured. Both are "someone else already
-    // settled this job", which is a no-op rather than an error: the caller's
-    // intent (this job's reservation is settled) already holds.
+    // Either already refunded, already captured, or in a state this caller may
+    // not release. All are no-ops: the caller's intent (this reservation is no
+    // longer held) already holds, or belongs to a different settlement path.
     return { refunded: false, amount: 0 };
   }
 
@@ -280,7 +298,7 @@ export async function refund(
     amount: job.cost,
     referenceType: JOB_REFERENCE_TYPE,
     referenceId: jobId,
-    note: reason ?? 'job refunded',
+    note: options.note,
   });
 
   await tx.insert(outboxEvents).values({
@@ -297,6 +315,41 @@ export async function refund(
   });
 
   return { refunded: true, amount: job.cost };
+}
+
+/** Refunds a job that failed and cannot be retried. */
+export async function refund(
+  tx: CreditTransaction,
+  jobId: string,
+  reason?: string,
+): Promise<ReservationRelease> {
+  // Failure may settle a PENDING job whose event was never delivered, a
+  // PROCESSING job that exhausted its attempts, or an inconsistent FAILED row.
+  // It must never release COMPLETED/CANCELLED work: those have their own owner.
+  return releaseReservation(tx, jobId, {
+    terminalStatus: 'FAILED',
+    note: reason ?? 'job refunded',
+    from: ['PENDING', 'PROCESSING', 'FAILED'],
+  });
+}
+
+/**
+ * Cancels an unfinished job and returns its reservation.
+ *
+ * The guarded UPDATE is the whole point (CRED-06): a cancel may only claim a
+ * live job. A captured job stays charged, and a job another path already
+ * refunded is left alone instead of producing a second ledger row.
+ */
+export async function cancel(
+  tx: CreditTransaction,
+  jobId: string,
+  reason = 'job cancelled by user',
+): Promise<ReservationRelease> {
+  return releaseReservation(tx, jobId, {
+    terminalStatus: 'CANCELLED',
+    note: reason,
+    from: ['PENDING', 'PROCESSING'],
+  });
 }
 
 /**
