@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 
+import { ANALYTICS_POLL_MS } from '../../../lib/live-status';
 import { useApi } from '../../../lib/providers';
 import { Icon } from '../../../components/icons';
 import { Card, EmptyState, ErrorNotice, Spinner, StatCard } from '../../../components/ui';
@@ -21,6 +22,7 @@ export function CampaignAnalytics({ campaignId }: { campaignId: string }) {
   const analytics = useQuery({
     queryKey: ['analytics', 'campaign', campaignId],
     queryFn: () => api.campaigns.analytics(campaignId),
+    refetchInterval: ANALYTICS_POLL_MS,
   });
 
   if (analytics.isLoading) {

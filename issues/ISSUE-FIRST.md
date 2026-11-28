@@ -37,8 +37,8 @@ posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
 2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances), RF-20 (publish
-status), RF-21 (calendar chips) and RF-22 (admin queues) are closed. All
-High-priority defects and three P2 items are fixed locally.
+status), RF-21 (calendar chips), RF-22 (admin queues) and RF-23 (analytics) are
+closed. All High-priority defects and all four P2 items are fixed locally.
 
 ---
 
@@ -206,19 +206,19 @@ These are concrete defects in the app's live-update paths, not missing provider
 credentials. Rows marked P1 have detail cards in §3 and must be implemented
 before the Medium/Low rows.
 
-| ID       | Issue                                                                                | Severity | Status   | Evidence                                                       |
-| -------- | ------------------------------------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------- |
-| LIVE-001 | SSE timeout emits terminal `done`; web stops watching an unfinished job              | P1       | ✅ FIXED | RF-18; `stream-end` is non-terminal in the web watcher         |
-| LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | ✅ FIXED | RF-18; `close`/`destroyed` stop the tick loop                  |
-| LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | ✅ FIXED | RF-19; both wallet queries refresh at generation boundaries    |
-| LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | ✅ FIXED | RF-20; conditional `refetchInterval` on `publishes`            |
-| LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | ✅ FIXED | RF-21; shared conditional poll on `scheduled`                  |
-| LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | ✅ FIXED | RF-22; 15s poll on both queue queries                          |
-| LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | 🔴 OPEN  | `analytics-overview.tsx:39-43`, `campaign-analytics.tsx:21-24` |
-| LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN  | `dashboard.tsx:34-87`                                          |
-| LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | 🔴 OPEN  | `job-progress.tsx:182-217`                                     |
-| LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | 🔴 OPEN  | `jobs.controller.ts:137-140`, `job-progress.tsx:182-192`       |
-| LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN  | `providers.tsx:104-111`, `test/harness.tsx:185-205`            |
+| ID       | Issue                                                                                | Severity | Status   | Evidence                                                    |
+| -------- | ------------------------------------------------------------------------------------ | -------- | -------- | ----------------------------------------------------------- |
+| LIVE-001 | SSE timeout emits terminal `done`; web stops watching an unfinished job              | P1       | ✅ FIXED | RF-18; `stream-end` is non-terminal in the web watcher      |
+| LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | ✅ FIXED | RF-18; `close`/`destroyed` stop the tick loop               |
+| LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | ✅ FIXED | RF-19; both wallet queries refresh at generation boundaries |
+| LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | ✅ FIXED | RF-20; conditional `refetchInterval` on `publishes`         |
+| LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | ✅ FIXED | RF-21; shared conditional poll on `scheduled`               |
+| LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | ✅ FIXED | RF-22; 15s poll on both queue queries                       |
+| LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | ✅ FIXED | RF-23; 5-min poll on all three analytics queries            |
+| LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN  | `dashboard.tsx:34-87`                                       |
+| LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | 🔴 OPEN  | `job-progress.tsx:182-217`                                  |
+| LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | 🔴 OPEN  | `jobs.controller.ts:137-140`, `job-progress.tsx:182-192`    |
+| LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN  | `providers.tsx:104-111`, `test/harness.tsx:185-205`         |
 
 ---
 
@@ -720,6 +720,32 @@ the card is reviewed and the phase order is respected.
   audit row changed. Coverage: a fake-timer component test proves rows created
   by workers appear without an operator click.
 
+### RF-23 — Refresh analytics snapshots (LIVE-007)
+
+- **Problem:** analytics queries run once per mount. The analytics worker owns
+  a six-hour refresh, so a dashboard or campaign page left open never shows a
+  newer snapshot even after the worker has written it.
+- **Evidence:** `apps/web/src/app/analytics/analytics-overview.tsx:39-43`,
+  `apps/web/src/app/campaigns/[campaignId]/campaign-analytics.tsx:21-24` and
+  `apps/web/src/app/dashboard/dashboard.tsx:69-74` all declare one-shot queries;
+  `PROJECT.md:1382-1383` documents the six-hour server cadence.
+- **Impact:** "what to post next" advice and reach numbers can be six hours out
+  of date with no indication, which undermines the analytics surface.
+- **Fix plan:** add a shared five-minute `refetchInterval` to all three
+  definitions. Five minutes is a bounded staleness window without hammering an
+  endpoint whose underlying rows only change every six hours. No server code or
+  refresh configuration changes.
+- **Acceptance criteria:**
+  - a fake-timer component test proves a changed overview total appears after
+    the interval without a reload;
+  - existing analytics suites stay green with real timers;
+  - no real network and no change to the worker's refresh cadence.
+- **Effort:** ~1 hour.
+- **Resolution:** added `ANALYTICS_POLL_MS` (5 minutes) to the shared web live
+  status module and applied it to the overview page, dashboard widget and
+  campaign analytics queries. No server cadence changed. Coverage: a fake-timer
+  overview test proves a changed reach total appears after the interval.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -739,9 +765,9 @@ the next issue.
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
 6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-7. Remaining P2/P3 items, starting with LIVE-007–LIVE-011, §2.6 and §2.8, the
+7. Remaining P2/P3 items, starting with LIVE-008–LIVE-011, §2.6 and §2.8, the
    documentation contradictions from §2.8.1, and the Phase 10 polish items.
-   LIVE-004–LIVE-006 are closed locally (RF-20–RF-22).
+   LIVE-004–LIVE-007 are closed locally (RF-20–RF-23).
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
@@ -775,6 +801,7 @@ green tests.
 | LIVE-004                          | Publish badges follow worker transitions and polling stops when settled        |
 | LIVE-005                          | Calendar chips follow publish transitions; polling stops on settlement         |
 | LIVE-006                          | Admin DLQ/outbox rows appear without a reload                                  |
+| LIVE-007                          | Analytics snapshots refresh on a five-minute client cadence                    |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |

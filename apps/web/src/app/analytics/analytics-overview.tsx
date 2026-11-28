@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 
+import { ANALYTICS_POLL_MS } from '../../lib/live-status';
 import { useApi } from '../../lib/providers';
 import { Icon } from '../../components/icons';
 import {
@@ -40,6 +41,7 @@ export function AnalyticsOverview() {
     queryKey: ['analytics', 'overview', workspaceId],
     queryFn: () => api.analytics.overview(workspaceId as string),
     enabled: workspaceId !== undefined,
+    refetchInterval: ANALYTICS_POLL_MS,
   });
 
   if (workspaces.isLoading) {

@@ -10,6 +10,13 @@ export const LIVE_ACTIVE_POLL_MS = 5_000;
 export const LIVE_IDLE_POLL_MS = 30_000;
 
 /**
+ * Analytics snapshots are rewritten by a worker on a six-hour cadence. A
+ * five-minute read refresh gives a bounded staleness window without asking for
+ * the same rows thousands of times between writes.
+ */
+export const ANALYTICS_POLL_MS = 300_000;
+
+/**
  * @param rows current query data; `undefined` means no request has succeeded
  * @param terminal statuses that cannot change again
  * @param active statuses a worker is handling right now

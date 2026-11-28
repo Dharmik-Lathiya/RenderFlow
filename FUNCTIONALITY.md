@@ -134,7 +134,9 @@ reel.
 - `GET /analytics/overview` provides workspace totals, campaign summaries and
   daily series.
 - `GET /analytics/campaigns/:id` provides per-platform totals, post-type
-  performance and derived “what to post next” suggestions.
+  performance and derived “what to post next” suggestions. The client refreshes
+  analytics views every five minutes so a newer worker snapshot reaches an open
+  page.
 - `analytics-worker` takes hourly platform metric snapshots, elects one leader
   with a Postgres advisory lock, and can use the Instagram Graph adapter when
   configured.

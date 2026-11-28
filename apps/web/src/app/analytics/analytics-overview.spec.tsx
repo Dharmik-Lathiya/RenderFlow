@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { AnalyticsOverview } from './analytics-overview';
 import { renderWithProviders, stubApi } from '../../test/harness';
@@ -42,6 +42,42 @@ const OVERVIEW = {
 const WORKSPACES = [{ id: 'w1', name: 'Acme', ownerId: 'u1', role: 'OWNER' }];
 
 describe('AnalyticsOverview', () => {
+  it('picks up a newer worker snapshot without a reload', async () => {
+    jest.useFakeTimers();
+    try {
+      let overviewCalls = 0;
+      const { client } = stubApi({
+        'GET /workspaces': { body: WORKSPACES },
+        'GET /analytics/overview': () => {
+          overviewCalls += 1;
+          return {
+            body: {
+              ...OVERVIEW,
+              totals: { ...OVERVIEW.totals, reach: overviewCalls === 1 ? 300 : 600 },
+            },
+          };
+        },
+      });
+
+      renderWithProviders(<AnalyticsOverview />, client);
+      const totals = await screen.findByRole('region', { name: 'Workspace totals' });
+      expect(within(totals).getByText('300')).toBeInTheDocument();
+
+      // The worker writes a new snapshot while the page stays open; the client
+      // refresh window is five minutes, not the worker's six-hour cadence.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(300_000);
+      });
+
+      await waitFor(() => {
+        expect(within(totals).getByText('600')).toBeInTheDocument();
+      });
+      expect(overviewCalls).toBeGreaterThan(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('shows workspace totals and links each campaign to its page', async () => {
     const { client, calls } = stubApi({
       'GET /workspaces': { body: WORKSPACES },

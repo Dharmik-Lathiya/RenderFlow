@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useMemo } from 'react';
 
+import { ANALYTICS_POLL_MS } from '../../lib/live-status';
 import { useApi } from '../../lib/providers';
 import { Icon } from '../../components/icons';
 import {
@@ -71,6 +72,7 @@ export function Dashboard() {
     queryFn: () => api.analytics.overview(workspaceId as string),
     enabled: workspaceId !== undefined,
     retry: false,
+    refetchInterval: ANALYTICS_POLL_MS,
   });
 
   const accounts = useQuery({
