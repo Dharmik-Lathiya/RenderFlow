@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 
 import { Dashboard } from './dashboard';
 import { renderWithProviders, stubApi, userEvent } from '../../test/harness';
@@ -17,7 +17,94 @@ const ME = {
 
 const WORKSPACES = [{ id: 'w1', name: "Sam's workspace", ownerId: 'u1', role: 'OWNER' }];
 
+const EMPTY_ANALYTICS = {
+  workspaceId: 'w1',
+  totals: {
+    posts: 0,
+    published: 0,
+    likes: 0,
+    comments: 0,
+    reach: 0,
+    clicks: 0,
+    engagementRate: 0,
+  },
+  campaigns: [],
+};
+
 describe('Dashboard', () => {
+  it('picks up newly scheduled posts and worker notifications without a reload', async () => {
+    jest.useFakeTimers();
+    try {
+      let postCalls = 0;
+      let notificationCalls = 0;
+      const { client } = stubApi({
+        'GET /auth/me': { body: ME },
+        'GET /workspaces': { body: WORKSPACES },
+        'GET /brands': { body: [] },
+        'GET /analytics/overview': { body: EMPTY_ANALYTICS },
+        'GET /social-accounts': { body: [] },
+        'GET /posts': () => {
+          postCalls += 1;
+          return {
+            body:
+              postCalls === 1
+                ? []
+                : [
+                    {
+                      id: 'p1',
+                      campaignId: 'c1',
+                      brandId: 'b1',
+                      type: 'POSTER',
+                      caption: null,
+                      status: 'SCHEDULED',
+                      scheduledAt: new Date(Date.now() + 3_600_000).toISOString(),
+                      version: 1,
+                      campaignGoal: 'Worker-scheduled launch',
+                      brandName: 'Acme',
+                    },
+                  ],
+          };
+        },
+        'GET /notifications': () => {
+          notificationCalls += 1;
+          return {
+            body:
+              notificationCalls === 1
+                ? []
+                : [
+                    {
+                      id: 'n1',
+                      type: 'POST_PUBLISHED',
+                      title: 'Post published',
+                      body: 'The launch poster is live.',
+                      readAt: null,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+          };
+        },
+      });
+
+      renderWithProviders(<Dashboard />, client);
+
+      expect(await screen.findByText('Nothing scheduled yet')).toBeInTheDocument();
+      expect(screen.getByText('Nothing has happened yet.')).toBeInTheDocument();
+
+      // Both lists are appended to outside this page. A 30s read cadence is
+      // what makes the landing page reflect that without an operator reload.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+
+      expect(await screen.findByText('Worker-scheduled launch')).toBeInTheDocument();
+      expect(await screen.findByText('Post published')).toBeInTheDocument();
+      expect(postCalls).toBe(2);
+      expect(notificationCalls).toBe(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('shows the credit balance before anything else', async () => {
     // The balance gates every action; a user who finds out they are out of credits
     // after composing a reel has already wasted the attempt.

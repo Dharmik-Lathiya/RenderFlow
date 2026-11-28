@@ -65,6 +65,8 @@ transactional outbox, and Redis/BullMQ.
    another person with approval rights must do it.
 8. Connect an account and schedule the approved post.
 9. Follow results in the calendar, notifications centre and analytics pages.
+   The dashboard refreshes upcoming posts and notifications every 30 seconds;
+   analytics views refresh every five minutes.
 
 ### 2.3 Generation
 

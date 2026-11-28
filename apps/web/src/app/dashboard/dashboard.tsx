@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useMemo } from 'react';
 
-import { ANALYTICS_POLL_MS } from '../../lib/live-status';
+import { ANALYTICS_POLL_MS, DASHBOARD_POLL_MS } from '../../lib/live-status';
 import { useApi } from '../../lib/providers';
 import { Icon } from '../../components/icons';
 import {
@@ -62,6 +62,7 @@ export function Dashboard() {
     queryFn: () =>
       workspaceId === undefined ? Promise.resolve([]) : api.posts.scheduled(workspaceId, range),
     enabled: workspaceId !== undefined,
+    refetchInterval: DASHBOARD_POLL_MS,
     // These are supporting widgets, not the reason the screen exists. A failure
     // here stays quiet rather than replacing the whole dashboard with an error.
     retry: false,
@@ -85,6 +86,7 @@ export function Dashboard() {
   const notifications = useQuery({
     queryKey: ['notifications', 'dashboard'],
     queryFn: () => api.notifications.list(),
+    refetchInterval: DASHBOARD_POLL_MS,
     retry: false,
   });
 

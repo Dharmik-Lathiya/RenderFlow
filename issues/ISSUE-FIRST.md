@@ -37,8 +37,9 @@ posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
 2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances), RF-20 (publish
-status), RF-21 (calendar chips), RF-22 (admin queues) and RF-23 (analytics) are
-closed. All High-priority defects and all four P2 items are fixed locally.
+status), RF-21 (calendar chips), RF-22 (admin queues), RF-23 (analytics) and
+RF-24 (dashboard widgets) are closed. All High-priority defects, all four P2
+items and the first P3 item are fixed locally.
 
 ---
 
@@ -215,7 +216,7 @@ before the Medium/Low rows.
 | LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | ✅ FIXED | RF-21; shared conditional poll on `scheduled`               |
 | LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | ✅ FIXED | RF-22; 15s poll on both queue queries                       |
 | LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | ✅ FIXED | RF-23; 5-min poll on all three analytics queries            |
-| LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN  | `dashboard.tsx:34-87`                                       |
+| LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | ✅ FIXED | RF-24; 30s poll on upcoming and notifications               |
 | LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | 🔴 OPEN  | `job-progress.tsx:182-217`                                  |
 | LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | 🔴 OPEN  | `jobs.controller.ts:137-140`, `job-progress.tsx:182-192`    |
 | LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN  | `providers.tsx:104-111`, `test/harness.tsx:185-205`         |
@@ -746,6 +747,38 @@ the card is reviewed and the phase order is respected.
   campaign analytics queries. No server cadence changed. Coverage: a fake-timer
   overview test proves a changed reach total appears after the interval.
 
+### RF-24 — Refresh the dashboard's worker-owned widgets (LIVE-008)
+
+- **Problem:** the dashboard's upcoming-post and notification widgets are
+  fetched once. A post reaches its due time, or a worker writes a notification,
+  while the page is open, but neither widget changes until a reload.
+- **Evidence:** `apps/web/src/app/dashboard/dashboard.tsx:54-67` declares
+  one-shot `upcoming` and `notifications` queries; `:121-129` renders them as
+  "next posts" and "recent activity". Analytics on the same page already has a
+  cadence (RF-23), and brands/social accounts are invalidated by their own
+  settings mutations, so those are not worker-owned.
+- **Impact:** the landing page tells a marketer what is "about to publish" and
+  what needs attention; one-shot values quietly become wrong in exactly the
+  scenarios the page highlights.
+- **Fix plan:** add a shared 30s `DASHBOARD_POLL_MS` in `live-status.ts` and
+  apply it to `upcoming` and `notifications`. Both are open-ended lists with no
+  terminal state: `posts.scheduled` is a time window (it returns posts with a
+  `scheduledAt`, regardless of status) and notifications are appended by
+  workers. The RF-21 status-based helper would stop an empty/settled widget and
+  hide newly scheduled rows, so it does not fit here. Leave brands, accounts,
+  `me` and analytics unchanged (they have their own invalidation/cadences).
+- **Acceptance criteria:**
+  - a fake-timer dashboard test proves a newly scheduled post and a new worker
+    notification appear after the interval without interaction;
+  - existing dashboard suites stay green with real timers;
+  - no write endpoint, credit flow or server cadence changes.
+- **Effort:** ~1 hour.
+- **Resolution:** added `DASHBOARD_POLL_MS` (30s) to the shared web live-status
+  module and applied it to the `upcoming` and `notifications` queries. Brands,
+  social accounts, `me` and analytics keep their own invalidation/cadences.
+  Coverage: a fake-timer dashboard test proves a newly scheduled post and a new
+  notification appear without a reload.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -765,9 +798,9 @@ the next issue.
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
 6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-7. Remaining P2/P3 items, starting with LIVE-008–LIVE-011, §2.6 and §2.8, the
+7. Remaining P2/P3 items, starting with LIVE-009–LIVE-011, §2.6 and §2.8, the
    documentation contradictions from §2.8.1, and the Phase 10 polish items.
-   LIVE-004–LIVE-007 are closed locally (RF-20–RF-23).
+   LIVE-004–LIVE-008 are closed locally (RF-20–RF-24).
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
@@ -802,6 +835,7 @@ green tests.
 | LIVE-005                          | Calendar chips follow publish transitions; polling stops on settlement         |
 | LIVE-006                          | Admin DLQ/outbox rows appear without a reload                                  |
 | LIVE-007                          | Analytics snapshots refresh on a five-minute client cadence                    |
+| LIVE-008                          | Dashboard upcoming posts and notifications refresh every 30s                   |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |

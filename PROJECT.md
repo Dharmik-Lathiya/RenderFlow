@@ -1385,7 +1385,9 @@ Built:
 - `GET /analytics/overview` (workspace totals, campaign summaries, daily series)
   and `GET /analytics/campaigns/:id` (per-platform totals, post-type
   performance, derived suggestions). The web app has a workspace overview, a
-  campaign analytics panel with an "up next" list, and a month calendar.
+  campaign analytics panel with an "up next" list, and a month calendar. Open
+  pages poll analytics every five minutes; the dashboard polls upcoming posts
+  and notifications every 30 seconds.
 - Admin console: DLQ and abandoned outbox views, replay for both, a
   reconciliation report and credit adjustment. An adjustment writes the ledger
   row and its `audit_logs` row in one transaction, is scoped to the operator's

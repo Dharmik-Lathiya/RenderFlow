@@ -17,6 +17,14 @@ export const LIVE_IDLE_POLL_MS = 30_000;
 export const ANALYTICS_POLL_MS = 300_000;
 
 /**
+ * The dashboard's upcoming-post and notification lists are open-ended: workers
+ * append to them and a user can schedule another post from a different screen.
+ * A short fixed cadence keeps both widgets useful without making them the
+ * reason the page polls.
+ */
+export const DASHBOARD_POLL_MS = 30_000;
+
+/**
  * @param rows current query data; `undefined` means no request has succeeded
  * @param terminal statuses that cannot change again
  * @param active statuses a worker is handling right now
