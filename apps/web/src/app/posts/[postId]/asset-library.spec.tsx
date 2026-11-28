@@ -123,6 +123,46 @@ describe('AssetLibrary', () => {
     expect(calls.some((call) => call.url.includes('/confirm'))).toBe(false);
   });
 
+  it('aborts an in-flight upload when the editor is closed', async () => {
+    let signal: AbortSignal | undefined;
+    (globalThis as unknown as { fetch: unknown }).fetch = jest.fn(
+      (_input: string, init?: RequestInit) => {
+        signal = init?.signal ?? undefined;
+        // Never settles: the only event under test is the unmount.
+        return new Promise<Response>(() => undefined);
+      },
+    );
+
+    const { client } = stubApi({
+      'GET /posts/{postId}/assets': { body: [] },
+      'POST /assets/uploads': {
+        body: {
+          asset: READY_ASSET,
+          upload: {
+            url: 'http://storage.test/put',
+            method: 'PUT',
+            headers: {},
+            expiresInSeconds: 900,
+          },
+        },
+      },
+    });
+
+    const view = renderWithProviders(
+      <AssetLibrary postId={POST} workspaceId={WORKSPACE} />,
+      client,
+    );
+    const file = new File(['x'.repeat(2048)], 'poster.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText('Choose a file to upload'), file);
+
+    await waitFor(() => expect(signal).toBeInstanceOf(AbortSignal));
+    expect(signal?.aborted).toBe(false);
+
+    view.unmount();
+
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('explains a rejected confirm as a size mismatch', async () => {
     // The API is right here: the declared size did not match the real one. A
     // generic "upload failed" would leave the user re-uploading the same wrong

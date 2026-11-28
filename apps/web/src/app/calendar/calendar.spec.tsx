@@ -47,7 +47,9 @@ describe('Calendar', () => {
     renderWithProviders(<Calendar />, client);
 
     // The chip carries type and status so colour is never the only status cue.
-    expect(await screen.findByText('REEL · APPROVED')).toBeInTheDocument();
+    // A generous timeout: this suite runs alongside sixteen others, and a cold
+    // query under load took longer than the default 1s without being broken.
+    expect(await screen.findByText('REEL · APPROVED', {}, { timeout: 5_000 })).toBeInTheDocument();
     expect(screen.getByText('Acme')).toBeInTheDocument();
     expect(screen.getByText(/10:30/)).toBeInTheDocument();
   });

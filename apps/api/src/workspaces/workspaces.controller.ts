@@ -37,6 +37,10 @@ const addMemberSchema = z.object({
   role: z.enum([...WORKSPACE_ROLES]),
 });
 
+const createWorkspaceSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+});
+
 /**
  * Workspace and studio endpoints.
  *
@@ -54,6 +58,18 @@ export class WorkspacesController {
   @ApiOperation({ summary: 'List the workspaces I belong to' })
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.workspaces.listMine(user.id);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @RateLimitByUser(RATE_LIMIT_RULES.CAMPAIGN_USER)
+  @ApiOperation({ summary: 'Create another workspace (caller becomes OWNER)' })
+  async create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    const parsed = createWorkspaceSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new ValidationFailedError(formatIssues(parsed.error));
+    }
+    return this.workspaces.create(user.id, parsed.data.name);
   }
 
   @Get(':workspaceId')

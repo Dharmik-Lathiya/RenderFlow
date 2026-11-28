@@ -123,9 +123,9 @@ the second audit pass.
 | AUD-11/26          | Direct `process.env` reads bypass validated config                    | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
 | AUD-12             | `brands.colors` array type vs `{}` JSONB default drift                | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
 | AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-30             | Regenerated `jobId` leaves UI watching stale progress                 | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-32             | Generate idempotency key can suppress a second generation             | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-33             | Unguarded polling/upload abort sets state after unmount               | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-30             | Regenerated `jobId` leaves UI watching stale progress                 | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-32             | Generate idempotency key can suppress a second generation             | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-33             | Unguarded polling/upload abort sets state after unmount               | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
 | AUD-35             | Pre-deploy script shell defect                                        | ✅ FIXED | `bash -n scripts/pre-deploy-check.sh` passes                |
 | AUD-17/18/20/21/34 | SSE lifecycle, scheduled status, sign-out, 402 retry, `CANCELLED`     | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
 
@@ -161,7 +161,7 @@ in §3. Attach a detail card in §3 before implementing any of them.
 | AI-05        | Provider fallback is per-stage, so one reel can mix providers                   | 🔴 OPEN    | `PROJECT.md:1161-1163`                       |
 | AI-06        | Prompt-injection resistance unverified against a live model                     | 🔴 OPEN    | `SECURITY.md:303-313`                        |
 | AI-07        | Festival generation never run with a real provider                              | 🟠 BLOCKED | `PHASES.md:47-55`                            |
-| FE-06        | `POST /workspaces` specified but not implemented                                | 🔴 OPEN    | `PROJECT.md:873-876`                         |
+| FE-06        | `POST /workspaces` specified but not implemented                                | ✅ FIXED   | `PROJECT.md:873-876`                         |
 | FE-07        | Generated API client has no response types; unknown fields stripped             | 🔴 OPEN    | `PROJECT.md:1305-1306`                       |
 | FE-08        | Calendar drag only tested at DOM-event level                                    | 🟡 PARTIAL | `PROJECT.md:1294-1297`                       |
 | FE-09        | Analytics snapshots show zeros until the first sync                             | 🟡 PARTIAL | `PROJECT.md:1298-1301`                       |
@@ -442,23 +442,25 @@ green tests.
 
 ## 5. Closed records (kept for traceability)
 
-| ID                                | Closed by                                                                |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| AUD-01, AUD-03                    | Production fail-fast guards for mock AI/analytics providers              |
-| AUD-07, AUD-15, AUD-39            | Stray temp file removed; migration gap documented; audit docs reconciled |
-| AUD-16                            | Relative `/api/v1` base URL crash fixed (`c0d015f`)                      |
-| AUD-17, AUD-34                    | SSE lifecycle and `CANCELLED` terminal state fixed with regression tests |
-| AUD-18                            | Schedule/cancel writes `SCHEDULED`/`APPROVED` atomically                 |
-| AUD-19                            | Ledger pagination `offset` passed through                                |
-| AUD-20, AUD-21                    | Sign-out rejection handled; 402 is non-retryable                         |
-| AUD-25, AUD-31                    | Verified non-defects: token encryption, `done` reconciliation            |
-| AUD-35                            | Pre-deploy script passes `bash -n`                                       |
-| SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                |
-| SEC-05                            | Magic-byte MIME verification on upload                                   |
-| SEC-06                            | Refresh-token family revocation on reuse                                 |
-| SEC-07 / SEC-08 / SEC-09 / SEC-10 | CSP, digest pinning, Dependabot, Bull Board admin auth                   |
-| ARCH-02 / ARCH-05 / ARCH-08       | Worker metrics servers, notifications consumer, publish replay endpoint  |
-| Phase 11                          | Festival marketing generator shipped on the existing pipeline            |
+| ID                                | Closed by                                                                  |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| AUD-01, AUD-03                    | Production fail-fast guards for mock AI/analytics providers                |
+| AUD-07, AUD-15, AUD-39            | Stray temp file removed; migration gap documented; audit docs reconciled   |
+| AUD-16                            | Relative `/api/v1` base URL crash fixed (`c0d015f`)                        |
+| AUD-17, AUD-34                    | SSE lifecycle and `CANCELLED` terminal state fixed with regression tests   |
+| AUD-18                            | Schedule/cancel writes `SCHEDULED`/`APPROVED` atomically                   |
+| AUD-19                            | Ledger pagination `offset` passed through                                  |
+| AUD-20, AUD-21                    | Sign-out rejection handled; 402 is non-retryable                           |
+| AUD-25, AUD-31                    | Verified non-defects: token encryption, `done` reconciliation              |
+| AUD-30/32/33                      | Stale progress reset, intent-bound idempotency keys, abortable upload/poll |
+| FE-06                             | `POST /workspaces` creates the workspace and OWNER membership atomically   |
+| AUD-35                            | Pre-deploy script passes `bash -n`                                         |
+| SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                  |
+| SEC-05                            | Magic-byte MIME verification on upload                                     |
+| SEC-06                            | Refresh-token family revocation on reuse                                   |
+| SEC-07 / SEC-08 / SEC-09 / SEC-10 | CSP, digest pinning, Dependabot, Bull Board admin auth                     |
+| ARCH-02 / ARCH-05 / ARCH-08       | Worker metrics servers, notifications consumer, publish replay endpoint    |
+| Phase 11                          | Festival marketing generator shipped on the existing pipeline              |
 
 ---
 

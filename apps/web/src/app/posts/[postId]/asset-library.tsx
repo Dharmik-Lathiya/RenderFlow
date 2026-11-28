@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ApiClientError } from '@renderflow/api-client';
 
@@ -37,6 +37,29 @@ export function AssetLibrary({ postId, workspaceId }: { postId: string; workspac
 
   const [progress, setProgress] = useState<string | null>(null);
 
+  /**
+   * React Query does not cancel a mutation when its component unmounts. Without
+   * these, a slow PUT finishes after navigation and calls `setState` on a dead
+   * tree; worse, the browser keeps uploading a file the user has walked away from.
+   */
+  const mounted = useRef(true);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => {
+    // StrictMode mounts, unmounts and remounts in development; the second mount
+    // must not inherit the first one's "unmounted" flag.
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      abort.current?.abort();
+    };
+  }, []);
+
+  function report(message: string | null): void {
+    if (mounted.current) {
+      setProgress(message);
+    }
+  }
+
   const assets = useQuery({
     queryKey: ['assets', postId],
     queryFn: () => api.posts.assets(postId),
@@ -54,27 +77,33 @@ export function AssetLibrary({ postId, workspaceId }: { postId: string; workspac
         postId,
       });
 
-      setProgress(`Uploading ${file.name}…`);
+      report(`Uploading ${file.name}…`);
 
+      const controller = new AbortController();
+      abort.current = controller;
       const response = await fetch(presigned.upload.url, {
         method: presigned.upload.method,
         // The declared Content-Type has to match what S3 signed for, or the PUT
         // is rejected with a signature mismatch that explains nothing.
         headers: { 'Content-Type': file.type, ...presigned.upload.headers },
         body: file,
+        signal: controller.signal,
       });
 
       if (!response.ok) {
         throw new Error(`storage rejected the upload (${response.status})`);
       }
 
-      setProgress('Confirming…');
+      report('Confirming…');
       await api.assets.confirm(presigned.asset.id);
 
       return presigned.asset;
     },
     retry: false,
-    onSettled: () => setProgress(null),
+    onSettled: () => {
+      abort.current = null;
+      report(null);
+    },
     onSuccess: () => void client.invalidateQueries({ queryKey: ['assets', postId] }),
   });
 

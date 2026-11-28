@@ -242,4 +242,33 @@ describe('useJobProgress lifecycle', () => {
 
     expect(result.current.job).toBeNull();
   });
+
+  it('drops the old checkpoints when regeneration returns a new job id', () => {
+    const { result, rerender } = renderHook(({ id }) => useJobProgress(id), {
+      initialProps: { id: 'j1' },
+    });
+
+    act(() => {
+      onlySource().emit(
+        'progress',
+        JSON.stringify(job({ id: 'j1', completedStages: ['PLAN', 'SCRIPT'] })),
+      );
+    });
+    expect(result.current.completed).toEqual(['PLAN', 'SCRIPT']);
+
+    rerender({ id: 'j2' });
+
+    expect(result.current.job).toBeNull();
+    expect(result.current.completed).toEqual([]);
+    expect(StubEventSource.instances).toHaveLength(2);
+    expect(StubEventSource.instances[1]?.url).toContain('j2');
+
+    act(() => {
+      StubEventSource.instances[1]?.emit(
+        'progress',
+        JSON.stringify(job({ id: 'j2', completedStages: ['PLAN'] })),
+      );
+    });
+    expect(result.current.completed).toEqual(['PLAN']);
+  });
 });

@@ -98,6 +98,13 @@ const CASES: Case[] = [
     call: (api) => api.workspaces.list(),
   },
   {
+    name: 'workspaces.create',
+    method: 'POST',
+    path: '/workspaces',
+    body: { name: 'Second Space' },
+    call: (api) => api.workspaces.create({ name: 'Second Space' }),
+  },
+  {
     name: 'workspaces.members',
     method: 'GET',
     path: '/workspaces/w1/members',

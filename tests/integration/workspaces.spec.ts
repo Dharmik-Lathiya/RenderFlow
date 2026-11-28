@@ -66,9 +66,25 @@ describe('workspaces: membership lifecycle', () => {
 
       const res = await auth(me.token).post('/api/v1/workspaces').send({ name: 'Second Space' });
 
-      // No POST /workspaces route exists yet, so this documents the gap rather
-      // than a behaviour: PROJECT.md section 10 lists `POST /workspaces`.
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ name: 'Second Space', role: 'OWNER' });
+      expect(res.body.id).toEqual(expect.any(String));
+      expect(res.body.id).not.toBe(me.workspaceId);
+
+      // The workspace is immediately usable: membership is written in the same
+      // transaction as the row, so there is no window where it is invisible.
+      const mine = await auth(me.token).get('/api/v1/workspaces');
+      expect(mine.body).toHaveLength(2);
+      expect(mine.body).toContainEqual(expect.objectContaining({ id: res.body.id, role: 'OWNER' }));
+    });
+
+    it('rejects an empty name before touching the database', async () => {
+      const me = await registerUser('creator-invalid');
+
+      const res = await auth(me.token).post('/api/v1/workspaces').send({ name: '   ' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
 
       const mine = await auth(me.token).get('/api/v1/workspaces');
       expect(mine.body).toHaveLength(1);

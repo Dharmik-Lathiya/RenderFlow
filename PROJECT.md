@@ -451,6 +451,7 @@ surface). Routes opt in with `@RateLimit({ name, scope })`; scopes are `ip`,
 | `POST /auth/register` | IP                   | `5/1h`            |
 | `POST /auth/login`    | IP + submitted email | `10/15m`, `30/1h` |
 | `POST /auth/refresh`  | IP                   | `60/15m`          |
+| `POST /auth/logout`   | IP                   | `60/15m`          |
 
 Three deliberate design decisions:
 
@@ -870,10 +871,10 @@ unaffordable second reel and the refund path. It runs the pipeline in-process
 because there is no Redis here, so it exercises the HTTP surface and the database
 agreeing with each other rather than the queue hop.
 
-Known gap: `POST /workspaces` is specified in §10 but not implemented — every user
-gets a personal workspace at registration, and creating additional workspaces is
-the natural next endpoint. A test records the 404 rather than leaving it
-undocumented.
+`POST /workspaces` is implemented: the caller becomes `OWNER` of the new
+workspace, and the workspace plus its membership row are written in one
+transaction so it is visible to `GET /workspaces` immediately. Names are trimmed
+and limited to 120 characters by the request schema.
 
 ### Phase 4: Job pipeline with mock AI
 

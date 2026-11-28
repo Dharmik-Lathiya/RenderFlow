@@ -18,6 +18,7 @@ import {
   Spinner,
 } from '../../../components/ui';
 import { AssetLibrary } from './asset-library';
+import { generateIntentKey } from './idempotency';
 import { JobProgressView, useJobProgress } from './job-progress';
 import styles from '../../../components/ui.module.css';
 
@@ -64,11 +65,11 @@ export function PostEditor({ postId }: { postId: string }) {
    * re-renders, and rotated only after a request SUCCEEDS - which is what makes
    * "try again" mean a new generation and "retry" mean the same one.
    */
-  const intentKey = useRef<string | null>(null);
+  const intentNonce = useRef<string | null>(null);
 
-  function keyForIntent(): string {
-    intentKey.current ??= crypto.randomUUID();
-    return intentKey.current;
+  function keyForIntent(type: string): string {
+    intentNonce.current ??= crypto.randomUUID();
+    return generateIntentKey(postId, type, intentNonce.current);
   }
 
   // Guards the "load the saved caption once" effect below from clobbering edits
@@ -87,12 +88,12 @@ export function PostEditor({ postId }: { postId: string }) {
 
   const generate = useMutation({
     mutationFn: (type: 'CAPTION' | 'POSTER' | 'CAROUSEL' | 'REEL') =>
-      api.posts.generate(postId, { type }, keyForIntent()),
+      api.posts.generate(postId, { type }, keyForIntent(type)),
     retry: false,
     onSuccess: (result) => {
       // Rotated here and nowhere else: the job now exists, so the next click is
       // a genuinely new request.
-      intentKey.current = null;
+      intentNonce.current = null;
       setJobId(result.job.id);
     },
     onError: (error) => {

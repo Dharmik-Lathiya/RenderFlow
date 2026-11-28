@@ -138,6 +138,7 @@ export interface DomainClient {
 
   workspaces: {
     list(options?: RequestOptions): Promise<Workspace[]>;
+    create(body: unknown, options?: RequestOptions): Promise<Workspace>;
     members(workspaceId: string, options?: RequestOptions): Promise<Member[]>;
   };
 
@@ -297,6 +298,12 @@ export function createApiClient(options: RenderFlowClientOptions): DomainClient 
     workspaces: {
       list: (opts) =>
         parse(() => transport.get('/workspaces', opts), asArray(workspaceSchema), 'workspaces'),
+      create: (body, opts) =>
+        parse(
+          () => transport.post('/workspaces', body, opts),
+          workspaceSchema,
+          'workspaces.create',
+        ),
       members: (workspaceId, opts) =>
         parse(
           () => transport.get(`/workspaces/${workspaceId}/members`, opts),

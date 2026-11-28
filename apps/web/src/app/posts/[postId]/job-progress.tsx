@@ -81,6 +81,10 @@ export function useJobProgress(jobId: string | null): JobProgress {
     let source: EventSource | null = null;
     let poll: ReturnType<typeof setInterval> | null = null;
 
+    // Regeneration returns a new job id. The old checkpoints belong to a job
+    // that no longer exists, so they must not be shown as progress for this one.
+    seen.current = new Set();
+    setJob(null);
     setConnecting(true);
 
     const closeSource = (): void => {
@@ -176,6 +180,12 @@ export function useJobProgress(jobId: string | null): JobProgress {
       });
 
       source.addEventListener('error', () => {
+        // A queued event can arrive after the effect was cleaned up (job id
+        // change, navigation). Restarting a poll then would leak a request for
+        // the rest of the page's life.
+        if (cancelled) {
+          return;
+        }
         // Fires on drop AND on a refused connection, so polling starts either
         // way. `source` is left to reconnect on its own until a terminal event.
         startPolling();
@@ -185,7 +195,9 @@ export function useJobProgress(jobId: string | null): JobProgress {
         // The terminal event ends the stream. Closing only the source used to
         // leave a poll started by an earlier `error` ticking forever.
         stopAll();
-        setConnecting(false);
+        if (!cancelled) {
+          setConnecting(false);
+        }
       });
     }
 

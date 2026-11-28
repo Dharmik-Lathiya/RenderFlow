@@ -91,5 +91,7 @@ describe('FestivalStudio', () => {
     await userEvent.type(await screen.findByLabelText('Call to action'), 'Order before Friday');
 
     await waitFor(() => expect(generate).toBeEnabled());
-  });
+    // Typing two long fields through userEvent is slow on a loaded CI worker;
+    // this is a timeout for the whole test, not a sleep in the assertion.
+  }, 10_000);
 });
