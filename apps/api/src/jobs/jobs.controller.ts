@@ -10,25 +10,25 @@ import {
   Post,
   Res,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ValidationFailedError } from '@renderflow/common';
 import type { Response } from 'express';
 
 import { CurrentUser, type AuthenticatedUser } from '../auth/auth.guard';
+import type { Env } from '../config/env';
 import { RATE_LIMIT_RULES, RateLimitByUser } from '../ratelimit/rate-limit.guard';
 import { JobsService, generateSchema } from './jobs.service';
 
 const uuidParam = new ParseUUIDPipe({ version: '4' });
 
-/** How often the SSE endpoint re-reads progress. */
-const SSE_POLL_MS = 250;
-/** Safety net so a wedged job cannot hold a connection open forever. */
-const SSE_MAX_MS = 120_000;
-
 @ApiTags('jobs')
 @Controller()
 export class JobsController {
-  constructor(private readonly jobs: JobsService) {}
+  constructor(
+    private readonly jobs: JobsService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
 
   // Bounds a retry loop before it can reserve credits in a loop. Keyed on the
   // authenticated user, which is why this guard runs after AuthGuard.
@@ -103,25 +103,59 @@ export class JobsController {
       'X-Accel-Buffering': 'no',
     });
 
+    const pollMs = this.config.get('SSE_POLL_MS', { infer: true });
+    const maxMs = this.config.get('SSE_MAX_MS', { infer: true });
+    const deadline = Date.now() + maxMs;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const stop = (): void => {
+      stopped = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    // `writableEnded` stays false when the peer aborts. Without `close`, a
+    // navigated-away tab leaves this loop querying Postgres until the deadline.
+    response.once('close', stop);
+
     const send = (event: string, data: unknown): void => {
+      if (stopped || response.writableEnded || response.destroyed) {
+        return;
+      }
       response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
     let lastFingerprint = '';
-    const deadline = Date.now() + SSE_MAX_MS;
 
     const tick = async (): Promise<void> => {
-      // Client disconnect is the normal end of an SSE stream, not an error.
-      if (response.writableEnded || Date.now() > deadline) {
-        send('done', { reason: response.writableEnded ? 'client-closed' : 'timeout' });
+      timer = null;
+
+      if (stopped || response.writableEnded || response.destroyed) {
+        stop();
+        return;
+      }
+
+      // A transport deadline is NOT job completion. `done` is reserved for a
+      // settled job, so a browser receiving `stream-end` keeps watching.
+      if (Date.now() > deadline) {
+        send('stream-end', { reason: 'timeout' });
         response.end();
+        stop();
         return;
       }
 
       try {
         const view = await this.jobs.progress(user.id, jobId);
+        if (stopped || response.destroyed) {
+          stop();
+          return;
+        }
+
         // Only emit on change: a stream of identical events would be noise, and
-        // an idle client should not be paying for a JSON payload every 250 ms.
+        // an idle client should not be paying for a JSON payload every tick.
         const fingerprint = `${view.status}:${view.stage}:${view.completedStages.join(',')}`;
 
         if (fingerprint !== lastFingerprint) {
@@ -129,18 +163,27 @@ export class JobsController {
           send('progress', view);
         }
 
-        if (await this.jobs.isSettled(user.id, jobId)) {
+        const settled = await this.jobs.isSettled(user.id, jobId);
+        if (stopped || response.destroyed) {
+          stop();
+          return;
+        }
+
+        if (settled) {
           send('done', { status: view.status });
           response.end();
+          stop();
           return;
         }
       } catch (error) {
         send('error', { message: error instanceof Error ? error.message : 'unknown' });
         response.end();
+        stop();
         return;
       }
 
-      setTimeout(() => void tick(), SSE_POLL_MS).unref();
+      timer = setTimeout(() => void tick(), pollMs);
+      timer.unref();
     };
 
     await tick();

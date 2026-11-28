@@ -981,7 +981,12 @@ LOCKED` stops two relays grabbing the same row _while both are inside the claim
   failure. Recorded as a deliberate deviation.
 - **SSE polls `job_checkpoints` rather than subscribing to an in-process bus.**
   The durable record is the truth, so a client that reconnects gets the whole
-  history and it works across API instances.
+  history and it works across API instances. `SSE_POLL_MS` and `SSE_MAX_MS` are
+  validated config, not literals. The stream emits `progress` for checkpoint
+  changes, `done({ status })` only for a settled job, and
+  `stream-end({ reason: 'timeout' })` when the transport deadline is reached;
+  the browser treats the latter as a reconnect/poll signal, never completion.
+  A `close` event stops the server's poll loop immediately after a disconnect.
 - **Relay tuning is configuration** (`OUTBOX_BATCH_SIZE`,
   `OUTBOX_POLL_INTERVAL_MS`, `OUTBOX_MAX_ATTEMPTS` on `QueueConfig`), not literals
   in the loop, per `AGENTS.md` §12.

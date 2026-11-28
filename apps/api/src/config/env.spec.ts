@@ -16,6 +16,8 @@ describe('loadEnv', () => {
     expect(env.REDIS_URL).toBe('redis://localhost:6379');
     expect(env.JWT_ACCESS_TTL).toBe('15m');
     expect(env.SIGNUP_BONUS_CREDITS).toBe(50);
+    expect(env.SSE_POLL_MS).toBe(250);
+    expect(env.SSE_MAX_MS).toBe(120_000);
   });
 
   it('builds REDIS_URL from REDIS_HOST and REDIS_PORT', () => {
@@ -88,6 +90,15 @@ describe('loadEnv', () => {
 
   it('rejects a WEB_BASE_URL that is not a URL', () => {
     expect(() => loadEnv({ ...BASE, WEB_BASE_URL: 'not a url' })).toThrow();
+  });
+
+  it('coerces and bounds the SSE timings', () => {
+    expect(loadEnv({ ...BASE, SSE_POLL_MS: '500', SSE_MAX_MS: '60000' })).toMatchObject({
+      SSE_POLL_MS: 500,
+      SSE_MAX_MS: 60_000,
+    });
+    expect(() => loadEnv({ ...BASE, SSE_POLL_MS: '49' })).toThrow(/SSE_POLL_MS/);
+    expect(() => loadEnv({ ...BASE, SSE_MAX_MS: '999' })).toThrow(/SSE_MAX_MS/);
   });
 
   it('parses METRICS_ENABLED from a string flag', () => {

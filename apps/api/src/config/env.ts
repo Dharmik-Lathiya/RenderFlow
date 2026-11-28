@@ -139,6 +139,19 @@ export const envSchema = z.object({
   // --- database logging ---
   DB_LOG_LEVELS: z.string().default('warn,error'),
 
+  // --- job progress SSE ---
+  /**
+   * How often the event stream re-reads durable checkpoints. A shorter interval
+   * makes the bar feel live but multiplies DB reads per connected client.
+   */
+  SSE_POLL_MS: z.coerce.number().int().min(50).max(60_000).default(250),
+  /**
+   * Transport deadline for one SSE connection. Reaching it emits `stream-end`,
+   * never a terminal `done`: a long job is still running and the browser must
+   * keep watching (AGENTS.md §12 - no hard-coded timeouts).
+   */
+  SSE_MAX_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(120_000),
+
   /** 0 disables /metrics. */
   METRICS_ENABLED: z
     .union([z.boolean(), z.string()])

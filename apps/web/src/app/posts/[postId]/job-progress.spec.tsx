@@ -220,6 +220,50 @@ describe('useJobProgress lifecycle', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps watching when the server ends the stream for its timeout', async () => {
+    const { source } = await startFallbackPoll();
+
+    act(() => {
+      source.emit('stream-end', JSON.stringify({ reason: 'timeout' }));
+    });
+
+    expect(source.close).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(6_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('starts polling on a timeout even when no earlier error started it', async () => {
+    const hook = renderHook(() => useJobProgress('j1'));
+    const source = onlySource();
+
+    act(() => {
+      source.emit('stream-end', JSON.stringify({ reason: 'timeout' }));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(2_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(source.closed).toBe(false);
+    hook.unmount();
+  });
+
+  it('does not treat an ambiguous done frame as a terminal job', async () => {
+    const { source } = await startFallbackPoll();
+
+    act(() => {
+      source.emit('done', JSON.stringify({ reason: 'client-closed' }));
+    });
+
+    expect(source.close).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(6_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
   it('clears an active poll and closes the stream when the hook unmounts', async () => {
     const { source, unmount } = await startFallbackPoll();
     expect(source.closed).toBe(false);

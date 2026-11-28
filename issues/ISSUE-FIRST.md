@@ -36,7 +36,8 @@ and evidence that needs credentials or an external environment**: Redis outage
 posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
-2026-11-28; RF-18 and RF-19 are the High-priority ones.
+2026-11-28; RF-18 (SSE lifecycle) is closed and RF-19 (credit balances) is the
+remaining High-priority item.
 
 ---
 
@@ -204,19 +205,19 @@ These are concrete defects in the app's live-update paths, not missing provider
 credentials. Rows marked P1 have detail cards in §3 and must be implemented
 before the Medium/Low rows.
 
-| ID       | Issue                                                                                | Severity | Status  | Evidence                                                       |
-| -------- | ------------------------------------------------------------------------------------ | -------- | ------- | -------------------------------------------------------------- |
-| LIVE-001 | SSE timeout emits terminal `done`; web stops watching an unfinished job              | P1       | 🔴 OPEN | `jobs.controller.ts:113-135`, `job-progress.tsx:194-201`       |
-| LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | 🔴 OPEN | `jobs.controller.ts:113-144` (no `close`/`destroyed` check)    |
-| LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | 🔴 OPEN | `shell.tsx:59-64`, `dashboard.tsx:34`, `providers.tsx:105-111` |
-| LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | 🔴 OPEN | `post-editor.tsx:49-53,402-414`                                |
-| LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | 🔴 OPEN | `calendar.tsx:49-88`                                           |
-| LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | 🔴 OPEN | `admin-console.tsx:45-68`, `PROJECT.md:1360`                   |
-| LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | 🔴 OPEN | `analytics-overview.tsx:39-43`, `campaign-analytics.tsx:21-24` |
-| LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN | `dashboard.tsx:34-87`                                          |
-| LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | 🔴 OPEN | `job-progress.tsx:182-217`                                     |
-| LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | 🔴 OPEN | `jobs.controller.ts:137-140`, `job-progress.tsx:182-192`       |
-| LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN | `providers.tsx:104-111`, `test/harness.tsx:185-205`            |
+| ID       | Issue                                                                                | Severity | Status   | Evidence                                                       |
+| -------- | ------------------------------------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------- |
+| LIVE-001 | SSE timeout emits terminal `done`; web stops watching an unfinished job              | P1       | ✅ FIXED | RF-18; `stream-end` is non-terminal in the web watcher         |
+| LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | ✅ FIXED | RF-18; `close`/`destroyed` stop the tick loop                  |
+| LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | 🔴 OPEN  | `shell.tsx:59-64`, `dashboard.tsx:34`, `providers.tsx:105-111` |
+| LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | 🔴 OPEN  | `post-editor.tsx:49-53,402-414`                                |
+| LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | 🔴 OPEN  | `calendar.tsx:49-88`                                           |
+| LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | 🔴 OPEN  | `admin-console.tsx:45-68`, `PROJECT.md:1360`                   |
+| LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | 🔴 OPEN  | `analytics-overview.tsx:39-43`, `campaign-analytics.tsx:21-24` |
+| LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN  | `dashboard.tsx:34-87`                                          |
+| LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | 🔴 OPEN  | `job-progress.tsx:182-217`                                     |
+| LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | 🔴 OPEN  | `jobs.controller.ts:137-140`, `job-progress.tsx:182-192`       |
+| LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN  | `providers.tsx:104-111`, `test/harness.tsx:185-205`            |
 
 ---
 
@@ -585,10 +586,18 @@ the card is reviewed and the phase order is respected.
     outcome without a terminal status and that the stream stops on settlement;
   - a fake response that emits `close` proves no further `progress()`/`isSettled()`
     calls occur;
-  - a hook test proves a timeout `done` leaves polling/EventSource alive and a
-    terminal `done` still stops both;
+  - a hook test proves a timeout `stream-end` leaves polling/EventSource alive
+    and a terminal `done` still stops both;
   - no open-handle warning is introduced in unit or integration Jest.
 - **Effort:** ~3 hours.
+- **Resolution:** a transport deadline now emits `stream-end({ reason: 'timeout' })`
+  and `done` is reserved for settled jobs. `SSE_POLL_MS`/`SSE_MAX_MS` are validated
+  config in `apps/api/src/config/env.ts` and `.env.example`. The controller
+  registers `response.once('close')`, checks `response.destroyed` before each
+  query, and clears its pending timer. The web hook validates frame payloads with
+  zod, starts/keeps its fallback poll on `stream-end`, and stops only for a
+  terminal `done`. Regression coverage: fake-timer controller tests, config
+  bounds, and three hook lifecycle tests.
 
 ### RF-19 — Refresh credit balances at generation boundaries (LIVE-003)
 
@@ -624,8 +633,8 @@ the next issue.
 1. **Done locally:** RF-02–RF-07 (P1 correctness), RF-12–RF-17, RF-13
    (deployment config), and the other rows marked ✅ FIXED in §2. Keep their
    regression tests green.
-2. **RF-18, RF-19** — locally fixable High-priority real-time defects: SSE
-   timeout/disconnect lifecycle and stale credit balances.
+2. **RF-19** — stale credit balances after reserve/settlement; RF-18 (SSE
+   lifecycle) is closed.
 3. **RF-01** — restore the live API origin once the Vercel/Render host is set.
 4. **RF-09, RF-14** — finish the proxy allow-list and Redis outage posture, and
    schedule a real backup; both need deployment-environment access.
@@ -664,6 +673,7 @@ green tests.
 | AUD-06                            | Spec and Jest gates aligned; per-path gates enforced with a drift test         |
 | AUD-14/AUD-27                     | Unused refresh-secret requirement removed from config and deployments          |
 | AUD-08/AUD-40                     | Jest handles traced to a test timer and two DB pools; teardown now closes them |
+| LIVE-001/LIVE-002                 | SSE timeout is non-terminal and disconnect stops server polling                |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { jobSchema, type Job } from '@renderflow/api-client';
+import { z } from 'zod';
 
 import { Badge, Button, LiveRegion } from '../../../components/ui';
 import { API_BASE_URL, eventStreamUrl } from '../../../lib/api-url';
@@ -47,6 +48,26 @@ const STAGES_BY_KIND: Readonly<Record<string, readonly string[]>> = {
 
 /** Once a job reaches one of these, neither the stream nor the poll can help. */
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
+
+/**
+ * A stream can end without the job ending. Validate the frame before trusting
+ * it: `done` means completion only when it names a terminal status; a transport
+ * deadline arrives as `stream-end` and must keep the watcher alive.
+ */
+const donePayloadSchema = z.object({ status: z.string() });
+const streamEndPayloadSchema = z.object({ reason: z.string() });
+
+function eventPayload(event: Event): unknown {
+  const raw = (event as MessageEvent<string>).data;
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+}
 
 function stagesForJob(job: Job | null): readonly string[] {
   return job === null ? STAGES : (STAGES_BY_KIND[job.kind] ?? STAGES);
@@ -191,12 +212,29 @@ export function useJobProgress(jobId: string | null): JobProgress {
         startPolling();
       });
 
-      source.addEventListener('done', () => {
-        // The terminal event ends the stream. Closing only the source used to
-        // leave a poll started by an earlier `error` ticking forever.
-        stopAll();
-        if (!cancelled) {
-          setConnecting(false);
+      source.addEventListener('done', (event) => {
+        const payload = donePayloadSchema.safeParse(eventPayload(event));
+
+        // Only a job outcome stops the watcher. An unparseable or nonterminal
+        // `done` is a stream close, not a result: keep polling and let
+        // EventSource reconnect rather than freezing on a half-finished job.
+        if (payload.success && TERMINAL_STATUSES.has(payload.data.status)) {
+          stopAll();
+          if (!cancelled) {
+            setConnecting(false);
+          }
+          return;
+        }
+        startPolling();
+      });
+
+      source.addEventListener('stream-end', (event) => {
+        const payload = streamEndPayloadSchema.safeParse(eventPayload(event));
+
+        // The server's 120s safety deadline. It says nothing about the job, so
+        // the fallback poll continues until a terminal checkpoint arrives.
+        if (payload.success && payload.data.reason === 'timeout') {
+          startPolling();
         }
       });
     }
