@@ -145,7 +145,6 @@ or commit them. At minimum:
 | `DATABASE_URL`         | PostgreSQL connection string with TLS as required by the provider.                                       |
 | `REDIS_URL`            | `rediss://` when the provider requires TLS. `REDIS_HOST` (with optional `REDIS_PORT`) wins when present. |
 | `JWT_ACCESS_SECRET`    | At least 32 characters. No fallback; boot fails if weak.                                                 |
-| `JWT_REFRESH_SECRET`   | At least 32 characters.                                                                                  |
 | `TOKEN_ENCRYPTION_KEY` | Base64 of exactly 32 bytes. Stable; rotating it breaks stored tokens.                                    |
 | `CORS_ORIGINS`         | Explicit HTTPS origin(s) of the web app. Never `*`.                                                      |
 | `WEB_BASE_URL`         | Public web origin, used in email links.                                                                  |

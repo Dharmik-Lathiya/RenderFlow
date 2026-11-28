@@ -221,7 +221,6 @@ Until then, do not accept arbitrary URLs from users.
 | Secret                  | Requirement                                                       |
 | ----------------------- | ----------------------------------------------------------------- |
 | `JWT_ACCESS_SECRET`     | at least 32 characters; no fallback; API refuses to boot if weak. |
-| `JWT_REFRESH_SECRET`    | at least 32 characters; no fallback.                              |
 | `TOKEN_ENCRYPTION_KEY`  | base64 of exactly 32 bytes; AES-256-GCM key for social tokens.    |
 | Provider API keys       | environment only; never in client bundles or the repository.      |
 | Database/S3 credentials | environment or workload identity; least privilege.                |

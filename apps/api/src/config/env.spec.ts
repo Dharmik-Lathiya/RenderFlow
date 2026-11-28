@@ -5,7 +5,6 @@ const BASE: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgresql://renderflow:renderflow@localhost:5432/renderflow_test',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
-  JWT_REFRESH_SECRET: 'b'.repeat(32),
 };
 
 describe('loadEnv', () => {
@@ -45,9 +44,14 @@ describe('loadEnv', () => {
     expect(() => loadEnv(withoutDb)).toThrow(EnvValidationError);
   });
 
-  it('requires both JWT secrets', () => {
+  it('requires the access-token secret', () => {
     expect(() => loadEnv({ ...BASE, JWT_ACCESS_SECRET: '' })).toThrow(/JWT_ACCESS_SECRET/);
-    expect(() => loadEnv({ ...BASE, JWT_REFRESH_SECRET: '' })).toThrow(/JWT_REFRESH_SECRET/);
+  });
+
+  it('does not require or expose a refresh-token secret', () => {
+    const parsed = loadEnv(BASE);
+    expect(parsed).not.toHaveProperty('JWT_REFRESH_SECRET');
+    expect(loadEnv({ ...BASE, JWT_REFRESH_SECRET: 'legacy-value' })).toEqual(parsed);
   });
 
   it('rejects an unknown NODE_ENV', () => {

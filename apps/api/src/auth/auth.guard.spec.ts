@@ -25,7 +25,6 @@ function configStub(): EnvConfig {
     CORS_ORIGINS: 'http://localhost:3000',
     WEB_BASE_URL: 'http://localhost:3000',
     JWT_ACCESS_SECRET: SECRET,
-    JWT_REFRESH_SECRET: 'r'.repeat(32),
     JWT_ACCESS_TTL: '15m',
     JWT_REFRESH_TTL: '7d',
     TOKEN_ENCRYPTION_KEY: '',

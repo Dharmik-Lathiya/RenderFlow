@@ -45,7 +45,6 @@ echo "=== starting API on :${PORT} ==="
   API_PORT="$PORT" \
   DATABASE_URL="${TEST_DATABASE_URL:?set TEST_DATABASE_URL}" \
   JWT_ACCESS_SECRET='smoke-access-secret-long-enough-000000001' \
-  JWT_REFRESH_SECRET='smoke-refresh-secret-long-enough-000000002' \
   SIGNUP_BONUS_CREDITS=50 \
   RATE_LIMIT_LOGIN_IP=100/15m \
   RATE_LIMIT_LOGIN_ACCOUNT=100/1h \

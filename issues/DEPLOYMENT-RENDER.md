@@ -110,20 +110,20 @@ parameter is not required on Render. `db:seed` now prints the full nested error
 
 ## 4. Required runtime secrets
 
-The API validates JWT secrets at boot. If either value is shorter than 32
+The API validates the access-token secret at boot. If it is shorter than 32
 characters, the service exits before it binds a port with:
 
 ```text
 AuthConfigError: Invalid auth configuration:
   - JWT_ACCESS_SECRET: JWT_ACCESS_SECRET must be at least 32 characters
-  - JWT_REFRESH_SECRET: JWT_REFRESH_SECRET must be at least 32 characters
 ```
 
-Set both secrets in the Render service (or Blueprint `envVars`) to independent
-random values of at least 32 characters:
+Set that secret in the Render service (or Blueprint `envVars`) to an independent
+random value of at least 32 characters. Refresh tokens need no secret: they are
+opaque random strings stored as hashes in Postgres.
 
 ```bash
-node -e "const c=require('crypto'); for (const k of ['JWT_ACCESS_SECRET','JWT_REFRESH_SECRET']) console.log(k+'='+c.randomBytes(48).toString('base64url'))"
+node -e "const c=require('crypto'); console.log('JWT_ACCESS_SECRET='+c.randomBytes(48).toString('base64url'))"
 ```
 
 Do not commit the generated values. After changing them, trigger a manual

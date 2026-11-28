@@ -30,8 +30,6 @@ envVarGroups:
         value: '50'
       - key: JWT_ACCESS_SECRET
         generateValue: true
-      - key: JWT_REFRESH_SECRET
-        generateValue: true
       # base64 of 32 bytes, as required by libs/social AES-256-GCM token crypto.
       - key: TOKEN_ENCRYPTION_KEY
         generateValue: true

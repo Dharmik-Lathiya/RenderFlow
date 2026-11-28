@@ -29,7 +29,6 @@ import { generateCsrfToken, signAccessToken, verifyAccessToken } from './token.s
 
 const VALID_ENV = {
   JWT_ACCESS_SECRET: 'a'.repeat(32),
-  JWT_REFRESH_SECRET: 'b'.repeat(32),
 };
 
 describe('normalizeEmail', () => {
@@ -274,9 +273,15 @@ describe('csrf tokens', () => {
 });
 
 describe('auth config', () => {
-  it('requires both secrets', () => {
+  it('requires the access-token secret', () => {
     expect(() => loadAuthConfig({})).toThrow();
-    expect(() => loadAuthConfig({ JWT_ACCESS_SECRET: 'x'.repeat(32) })).toThrow();
+    expect(loadAuthConfig(VALID_ENV).JWT_ACCESS_SECRET).toBe(VALID_ENV.JWT_ACCESS_SECRET);
+  });
+
+  it('ignores a legacy refresh secret instead of requiring it', () => {
+    expect(loadAuthConfig({ ...VALID_ENV, JWT_REFRESH_SECRET: 'legacy' })).toEqual(
+      loadAuthConfig(VALID_ENV),
+    );
   });
 
   it('rejects a short secret, because a weak HMAC key is forgeable', () => {
@@ -290,7 +295,7 @@ describe('auth config', () => {
     expect(config.SIGNUP_BONUS_CREDITS).toBe(50);
   });
 
-  it('has no default for the secrets', () => {
+  it('has no default for the access-token secret', () => {
     // A checked-in default secret would be a real vulnerability in any deployed env.
     expect(VALID_ENV.JWT_ACCESS_SECRET.length).toBeGreaterThanOrEqual(32);
   });

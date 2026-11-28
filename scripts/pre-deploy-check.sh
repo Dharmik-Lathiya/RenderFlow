@@ -57,69 +57,59 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Check 3 — JWT_REFRESH_SECRET length >= 32
-# ---------------------------------------------------------------------------
-if [[ -n "${JWT_REFRESH_SECRET:-}" && ${#JWT_REFRESH_SECRET} -ge 32 ]]; then
-  check 3 "JWT_REFRESH_SECRET length >= 32" pass
-else
-  check 3 "JWT_REFRESH_SECRET length >= 32" fail \
-    "length=${#JWT_REFRESH_SECRET:-0}; generate with: openssl rand -base64 48"
-fi
-
-# ---------------------------------------------------------------------------
-# Check 4 — TOKEN_ENCRYPTION_KEY is set
+# Check 3 — TOKEN_ENCRYPTION_KEY is set
 # ---------------------------------------------------------------------------
 if [[ -n "${TOKEN_ENCRYPTION_KEY:-}" ]]; then
-  check 4 "TOKEN_ENCRYPTION_KEY is set" pass
+  check 3 "TOKEN_ENCRYPTION_KEY is set" pass
 else
-  check 4 "TOKEN_ENCRYPTION_KEY is set" fail \
+  check 3 "TOKEN_ENCRYPTION_KEY is set" fail \
     "generate with: openssl rand -base64 32"
 fi
 
 # ---------------------------------------------------------------------------
-# Check 5 — EMAIL_PROVIDER != 'log'
+# Check 4 — EMAIL_PROVIDER != 'log'
 # ---------------------------------------------------------------------------
 if [[ "${EMAIL_PROVIDER:-}" != "log" && -n "${EMAIL_PROVIDER:-}" ]]; then
-  check 5 "EMAIL_PROVIDER != 'log'" pass
+  check 4 "EMAIL_PROVIDER != 'log'" pass
 else
   if [[ "${EMAIL_PROVIDER:-}" == "log" ]]; then
-    check 5 "EMAIL_PROVIDER != 'log'" fail \
+    check 4 "EMAIL_PROVIDER != 'log'" fail \
       "'log' is refused in production; use 'none' or a real provider"
   else
-    check 5 "EMAIL_PROVIDER != 'log'" fail \
+    check 4 "EMAIL_PROVIDER != 'log'" fail \
       "EMAIL_PROVIDER is unset; set to 'none' (no mail) or a real provider"
   fi
 fi
 
 # ---------------------------------------------------------------------------
-# Check 6 — DATABASE_URL is set
+# Check 5 — DATABASE_URL is set
 # ---------------------------------------------------------------------------
 if [[ -n "${DATABASE_URL:-}" ]]; then
-  check 6 "DATABASE_URL is set" pass
+  check 5 "DATABASE_URL is set" pass
 else
-  check 6 "DATABASE_URL is set" fail "required; set to your Neon/PostgreSQL connection string"
+  check 5 "DATABASE_URL is set" fail "required; set to your Neon/PostgreSQL connection string"
 fi
 
 # ---------------------------------------------------------------------------
-# Check 7 — REDIS_URL is set
+# Check 6 — REDIS_URL is set
 # ---------------------------------------------------------------------------
 if [[ -n "${REDIS_URL:-}" ]]; then
-  check 7 "REDIS_URL is set" pass
+  check 6 "REDIS_URL is set" pass
 else
-  check 7 "REDIS_URL is set" fail "required; set to your Upstash/Redis URL"
+  check 6 "REDIS_URL is set" fail "required; set to your Upstash/Redis URL"
 fi
 
 # ---------------------------------------------------------------------------
-# Check 8 — CORS_ORIGINS is set and does not contain 'localhost' in production
+# Check 7 — CORS_ORIGINS is set and does not contain 'localhost' in production
 # ---------------------------------------------------------------------------
 if [[ -z "${CORS_ORIGINS:-}" ]]; then
-  check 8 "CORS_ORIGINS is set and does not contain 'localhost'" fail \
+  check 7 "CORS_ORIGINS is set and does not contain 'localhost'" fail \
     "CORS_ORIGINS is unset; set it to your Vercel/web origin"
 elif [[ "${NODE_ENV:-}" == "production" ]] && echo "${CORS_ORIGINS}" | grep -qi "localhost"; then
-  check 8 "CORS_ORIGINS is set and does not contain 'localhost'" fail \
+  check 7 "CORS_ORIGINS is set and does not contain 'localhost'" fail \
     "CORS_ORIGINS='${CORS_ORIGINS}' contains 'localhost' — this must be an HTTPS origin"
 else
-  check 8 "CORS_ORIGINS is set and does not contain 'localhost'" pass
+  check 7 "CORS_ORIGINS is set and does not contain 'localhost'" pass
 fi
 
 # ---------------------------------------------------------------------------

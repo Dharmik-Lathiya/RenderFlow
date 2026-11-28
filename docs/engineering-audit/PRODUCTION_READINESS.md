@@ -95,8 +95,8 @@ happen.
 ## 5. Non-blocking follow-ups
 
 - Jest open handles (AUD-08/AUD-40).
-- Config-boundary cleanup (AUD-11/AUD-26) and unused `JWT_REFRESH_SECRET`
-  (AUD-14/AUD-27).
+- Config-boundary cleanup (AUD-11/AUD-26). The unused `JWT_REFRESH_SECRET`
+  (AUD-14/AUD-27) is FIXED.
 - `brands.colors` default (AUD-12) and scoped settlement helper (AUD-13) are
   FIXED, as are the pre-deploy script (AUD-35) and the UI state/idempotency/abort
   items (AUD-30/32/33); AUD-31 was verified as a non-defect.

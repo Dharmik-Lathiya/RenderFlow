@@ -123,7 +123,7 @@ drills. §2.8 lists the smaller documented gaps from the second audit pass.
 | AUD-08/40          | Jest leaves open handles                                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
 | AUD-11/26          | Direct `process.env` reads bypass validated config                    | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
 | AUD-12             | `brands.colors` array type vs `{}` JSONB default drift                | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                              | 🔴 OPEN  | RF-16, [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                              | ✅ FIXED | RF-16, [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
 | AUD-30             | Regenerated `jobId` leaves UI watching stale progress                 | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
 | AUD-32             | Generate idempotency key can suppress a second generation             | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
 | AUD-33             | Unguarded polling/upload abort sets state after unmount               | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
@@ -470,6 +470,8 @@ the card is reviewed and the phase order is respected.
 
 ### RF-16 — Remove the unused `JWT_REFRESH_SECRET` requirement (AUD-14/AUD-27)
 
+- **Status:** ✅ FIXED — the key is gone from config, manifests, CI, scripts,
+  fixtures and docs; refresh tokens remain opaque SHA-256 session tokens.
 - **Problem:** `JWT_REFRESH_SECRET` is required by the API's env and auth
   schemas, generated in CI, demanded by Compose and the Render blueprint, and
   checked by the pre-deploy script — but no runtime code ever reads it. Refresh
@@ -543,6 +545,7 @@ green tests.
 | AUD-23/24/28/29                   | Stage routing, guarded publisher writes, event-ID job IDs, refund acks      |
 | DEPLOY-03/04/06/07/09/10/11/12    | Manifest hardening, shared rate limits, health gate, worker parity, secrets |
 | FE-06                             | `POST /workspaces` creates the workspace and OWNER membership atomically    |
+| AUD-14/AUD-27                     | Unused refresh-secret requirement removed from config and deployments       |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                          |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                   |
 | SEC-05                            | Magic-byte MIME verification on upload                                      |

@@ -65,7 +65,8 @@ plus `worker_id` so stale workers emit no events.
   actually enforced by the Jest configs (AUD-06).
 - Several direct `process.env` reads bypass the validated config boundary
   (AUD-11/AUD-26).
-- `JWT_REFRESH_SECRET` is required but unused (AUD-14/AUD-27).
+- `JWT_REFRESH_SECRET` was removed; refresh tokens stay opaque hashes
+  (AUD-14/AUD-27 FIXED).
 - AUD-12 and AUD-13 are **FIXED**: migration 0017 defaults `brands.colors` to
   `'[]'::jsonb`, and `JobsService.isSettled()` enforces workspace scope in the
   helper itself.

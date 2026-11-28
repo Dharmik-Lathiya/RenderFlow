@@ -54,7 +54,6 @@ export const envSchema = z.object({
 
   // --- auth (further validated by loadAuthConfig) ---
   JWT_ACCESS_SECRET: z.string().min(1, 'JWT_ACCESS_SECRET is required'),
-  JWT_REFRESH_SECRET: z.string().min(1, 'JWT_REFRESH_SECRET is required'),
   JWT_ACCESS_TTL: z.string().min(1).default('15m'),
   JWT_REFRESH_TTL: z.string().min(1).default('7d'),
   TOKEN_ENCRYPTION_KEY: z.string().default(''),

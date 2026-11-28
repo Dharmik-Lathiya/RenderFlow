@@ -20,7 +20,7 @@
 | Publisher lease ownership       | FIXED            | Post-claim writes guarded by `status=PUBLISHING` and `worker_id` (AUD-24)                                                                      |
 | Public logout rate limiting     | FIXED            | `@Public()` logout is throttled by the config-driven `LOGOUT_IP` rule (AUD-10)                                                                 |
 | Config boundary                 | OPEN             | Several direct `process.env` reads remain outside validated config                                                                             |
-| Required-but-unused JWT secret  | OPEN             | `JWT_REFRESH_SECRET` is validated but refresh tokens are opaque hashes                                                                         |
+| Required-but-unused JWT secret  | FIXED            | `JWT_REFRESH_SECRET` removed; refresh tokens remain opaque hashes (AUD-14/27)                                                                  |
 | Coverage gates                  | OPEN             | Documented 95% credits/state-machine gate is not enforced                                                                                      |
 
 **Production decision impact:** the missing real publish path and OAuth, the
@@ -93,14 +93,14 @@ Direct reads remain at `apps/api/src/admin/admin.controller.ts:119`,
 directly and is absent from `apps/api/src/config/env.ts`. Fix by adding keys to
 validated zod schemas and injecting typed values.
 
-### OPEN (P3) — legacy `JWT_REFRESH_SECRET`
+### FIXED (P3) — legacy `JWT_REFRESH_SECRET`
 
-Validated at `apps/api/src/auth/auth.config.ts:20-22,57-64` and
-`apps/api/src/config/env.ts:30`, but access tokens use only
-`JWT_ACCESS_SECRET` (`auth.service.ts:550-555`; `auth.guard.ts:83`) and refresh
-tokens are opaque SHA-256 hashes (`password.ts:130-144`;
-`auth.service.ts:557-569`). `OPERATIONS.md:354` already notes rotation has no
-effect. Remove the requirement or implement signed refresh tokens consistently.
+The key was validated by `apps/api/src/auth/auth.config.ts` and
+`apps/api/src/config/env.ts` but never read: access tokens use only
+`JWT_ACCESS_SECRET`, and refresh tokens are opaque SHA-256 hashes stored in
+Postgres. The requirement and every generated/manifest/check reference were
+removed. No signed refresh tokens were introduced — the revocable, hashed
+session-token design is unchanged.
 
 ### FIXED / accepted — migration journal gap `0002`
 

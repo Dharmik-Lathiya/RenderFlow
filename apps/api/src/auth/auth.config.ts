@@ -5,10 +5,11 @@ import { DEFAULT_ARGON2_OPTIONS, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from
 /**
  * Auth configuration.
  *
- * Reads `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` / `TOKEN_ENCRYPTION_KEY` and
- * fails at boot if they are missing or too weak. A default secret in a dev
- * environment is a real vulnerability once that environment is reachable, so
- * there is no fallback value here (AGENTS.md section 10).
+ * Reads `JWT_ACCESS_SECRET` / `TOKEN_ENCRYPTION_KEY` and fails at boot if they
+ * are missing or too weak. A default secret in a dev environment is a real
+ * vulnerability once that environment is reachable, so there is no fallback
+ * value here (AGENTS.md section 10). Refresh tokens need no secret: they are
+ * opaque random strings stored as hashes in Postgres.
  */
 
 export const MIN_SECRET_LENGTH = 32;
@@ -17,9 +18,6 @@ export const authConfigSchema = z.object({
   JWT_ACCESS_SECRET: z
     .string()
     .min(MIN_SECRET_LENGTH, `JWT_ACCESS_SECRET must be at least ${MIN_SECRET_LENGTH} characters`),
-  JWT_REFRESH_SECRET: z
-    .string()
-    .min(MIN_SECRET_LENGTH, `JWT_REFRESH_SECRET must be at least ${MIN_SECRET_LENGTH} characters`),
   /** e.g. `15m`, `7d`. */
   JWT_ACCESS_TTL: z.string().min(1).default('15m'),
   JWT_REFRESH_TTL: z.string().min(1).default('7d'),
@@ -56,7 +54,6 @@ export function loadAuthConfig(source: NodeJS.ProcessEnv = process.env): AuthCon
 /** Keys the auth layer needs, in the order they are validated. */
 export const AUTH_CONFIG_KEYS = [
   'JWT_ACCESS_SECRET',
-  'JWT_REFRESH_SECRET',
   'JWT_ACCESS_TTL',
   'JWT_REFRESH_TTL',
   'TOKEN_ENCRYPTION_KEY',

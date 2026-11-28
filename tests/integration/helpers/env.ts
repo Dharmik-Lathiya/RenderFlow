@@ -23,7 +23,6 @@ export const TEST_ENV: NodeJS.ProcessEnv = {
   WEB_BASE_URL: 'http://localhost:3000',
   // 60+ chars, which is what the config's minimum-length rule enforces.
   JWT_ACCESS_SECRET: 'test-access-secret-that-is-definitely-long-enough-0001',
-  JWT_REFRESH_SECRET: 'test-refresh-secret-that-is-definitely-long-enough-0002',
   JWT_ACCESS_TTL: '15m',
   JWT_REFRESH_TTL: '7d',
   SIGNUP_BONUS_CREDITS: '50',

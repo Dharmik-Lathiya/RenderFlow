@@ -351,15 +351,16 @@ drill after the integration suite.
 
 ## 9. Secret rotation
 
-| Secret                  | Effect of rotation                                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `JWT_ACCESS_SECRET`     | Existing access tokens fail verification immediately; clients with a valid refresh session can obtain a new one.         |
-| `JWT_REFRESH_SECRET`    | Required by config validation. Rotating it does not revoke stored refresh sessions; revoke those explicitly if required. |
-| `TOKEN_ENCRYPTION_KEY`  | Existing social tokens become unreadable. Reconnect accounts or write a re-encryption migration first.                   |
-| Provider API keys       | Rotate in the provider, then update the environment and restart the affected worker.                                     |
-| Database/S3 credentials | Rotate with overlapping credentials where the provider supports it.                                                      |
+| Secret                  | Effect of rotation                                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`     | Existing access tokens fail verification immediately; clients with a valid refresh session can obtain a new one. |
+| `TOKEN_ENCRYPTION_KEY`  | Existing social tokens become unreadable. Reconnect accounts or write a re-encryption migration first.           |
+| Provider API keys       | Rotate in the provider, then update the environment and restart the affected worker.                             |
+| Database/S3 credentials | Rotate with overlapping credentials where the provider supports it.                                              |
 
-After rotating JWT secrets, expect a burst of re-logins. After rotating the token
+After rotating the access-token secret, expect a burst of re-logins. Refresh
+sessions are opaque hashes in Postgres and are revoked explicitly, not by key
+rotation. After rotating the token
 encryption key without re-encryption, publishing will fail with a decryption
 error; that is deliberate and safer than silently using a wrong key.
 

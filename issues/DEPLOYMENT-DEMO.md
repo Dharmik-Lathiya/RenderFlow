@@ -77,9 +77,8 @@ Vercel (free)          Railway ($5/month)
 Run these locally and save the output:
 
 ```bash
-# JWT secrets (must be 32+ characters)
+# Access-token secret (must be 32+ characters; refresh tokens need none)
 openssl rand -base64 48   # → JWT_ACCESS_SECRET
-openssl rand -base64 48   # → JWT_REFRESH_SECRET
 
 # Token encryption key (exactly 32 bytes, base64 encoded)
 openssl rand -base64 32   # → TOKEN_ENCRYPTION_KEY
@@ -162,7 +161,6 @@ NODE_ENV=production
 DATABASE_URL=<neon connection string>
 REDIS_URL=<upstash redis url>
 JWT_ACCESS_SECRET=<generated above>
-JWT_REFRESH_SECRET=<generated above>
 TOKEN_ENCRYPTION_KEY=<generated above>
 JWT_ACCESS_TTL=15m
 JWT_REFRESH_TTL=7d

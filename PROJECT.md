@@ -531,7 +531,6 @@ RATE_LIMIT_STORE=memory            # redis in the Render/Railway deployments
 
 # Auth
 JWT_ACCESS_SECRET=change-me
-JWT_REFRESH_SECRET=change-me-too
 JWT_ACCESS_TTL=15m
 JWT_REFRESH_TTL=7d
 TOKEN_ENCRYPTION_KEY=base64-32-bytes
