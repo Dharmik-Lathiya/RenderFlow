@@ -22,6 +22,13 @@ import {
 import styles from '../../components/ui.module.css';
 
 /**
+ * DLQ and outbox rows are produced by workers, not by this page. The lists are
+ * open-ended (there is no "settled" state at which to stop), so both refresh on
+ * a fixed cadence. Replay mutations still refetch immediately.
+ */
+const ADMIN_QUEUE_POLL_MS = 15_000;
+
+/**
  * The operator console (PROJECT.md section 12 Phase 9).
  *
  * Everything here is a real operation, not a read-only dashboard:
@@ -42,8 +49,16 @@ export function AdminConsole() {
   const api = useApi();
   const [announcement, setAnnouncement] = useState('');
 
-  const dlq = useQuery({ queryKey: ['admin', 'dlq'], queryFn: () => api.admin.dlq() });
-  const outbox = useQuery({ queryKey: ['admin', 'outbox'], queryFn: () => api.admin.outbox() });
+  const dlq = useQuery({
+    queryKey: ['admin', 'dlq'],
+    queryFn: () => api.admin.dlq(),
+    refetchInterval: ADMIN_QUEUE_POLL_MS,
+  });
+  const outbox = useQuery({
+    queryKey: ['admin', 'outbox'],
+    queryFn: () => api.admin.outbox(),
+    refetchInterval: ADMIN_QUEUE_POLL_MS,
+  });
 
   const forbidden = [dlq.error, outbox.error].some(
     (error) => error instanceof ApiClientError && error.status === 403,

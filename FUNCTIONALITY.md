@@ -139,7 +139,9 @@ reel.
   with a Postgres advisory lock, and can use the Instagram Graph adapter when
   configured.
 - Admin pages expose DLQ and abandoned-outbox views, queue replay, publish
-  replay, a reconciliation report, and audited manual credit adjustments.
+  replay, a reconciliation report, and audited manual credit adjustments. The
+  two queue views refresh every 15s so worker-created rows appear without a
+  reload.
 - Bull Board is opt-in and admin-only because it shows all tenants' job data.
 
 ---

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 
 import { AdminConsole } from './admin-console';
 import { renderWithProviders, stubApi } from '../../test/harness';
@@ -46,6 +46,42 @@ const BALANCE = {
 };
 
 describe('AdminConsole', () => {
+  it('picks up new queue rows without an operator action', async () => {
+    jest.useFakeTimers();
+    try {
+      let dlqCalls = 0;
+      let outboxCalls = 0;
+      const { client } = stubApi({
+        'GET /admin/dlq': () => {
+          dlqCalls += 1;
+          return { body: { jobs: dlqCalls === 1 ? [] : [JOB] } };
+        },
+        'GET /admin/dlq/outbox': () => {
+          outboxCalls += 1;
+          return { body: { events: outboxCalls === 1 ? [] : [EVENT] } };
+        },
+      });
+
+      renderWithProviders(<AdminConsole />, client);
+      await waitFor(() => {
+        expect(dlqCalls).toBe(1);
+        expect(outboxCalls).toBe(1);
+      });
+
+      // Workers create these rows; the console must learn about them without
+      // a click or a reload, because a growing DLQ is the signal it exists for.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+
+      // The same short id also appears as the outbox event's aggregate id.
+      expect((await screen.findAllByText('job-1234')).length).toBeGreaterThan(0);
+      expect(await screen.findByText(/event-12/)).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('lists the dead-letter queue and abandoned events', async () => {
     const { client } = stubApi({
       'GET /admin/dlq': { body: { jobs: [JOB] } },

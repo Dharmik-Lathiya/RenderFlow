@@ -37,8 +37,8 @@ posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
 2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances), RF-20 (publish
-status) and RF-21 (calendar chips) are closed. All High-priority defects and two
-P2 items are fixed locally.
+status), RF-21 (calendar chips) and RF-22 (admin queues) are closed. All
+High-priority defects and three P2 items are fixed locally.
 
 ---
 
@@ -213,7 +213,7 @@ before the Medium/Low rows.
 | LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | ✅ FIXED | RF-19; both wallet queries refresh at generation boundaries    |
 | LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | ✅ FIXED | RF-20; conditional `refetchInterval` on `publishes`            |
 | LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | ✅ FIXED | RF-21; shared conditional poll on `scheduled`                  |
-| LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | 🔴 OPEN  | `admin-console.tsx:45-68`, `PROJECT.md:1360`                   |
+| LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | ✅ FIXED | RF-22; 15s poll on both queue queries                          |
 | LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | 🔴 OPEN  | `analytics-overview.tsx:39-43`, `campaign-analytics.tsx:21-24` |
 | LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN  | `dashboard.tsx:34-87`                                          |
 | LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | 🔴 OPEN  | `job-progress.tsx:182-217`                                     |
@@ -693,6 +693,33 @@ the card is reviewed and the phase order is respected.
   Coverage: pure helper cases plus a fake-timer calendar test proving
   `SCHEDULED → PUBLISHED` and that polling stops after settlement.
 
+### RF-22 — Keep the admin queue views live (LIVE-006)
+
+- **Problem:** DLQ and abandoned-outbox lists are fetched once. Rows appear
+  when workers fail and disappear when an admin replays them, but the console
+  only learns about either from its own mutation or a full reload — while
+  `PROJECT.md`'s Phase 9 DoD says dashboards show live data.
+- **Evidence:** `apps/web/src/app/admin/admin-console.tsx:45-46` declares two
+  one-shot queries; `:54-66` refetches only after a replay; `PROJECT.md:1360`
+  requires live dashboards. The bodies are `{ jobs }`/`{ events }` objects, so
+  the row-status helper from RF-21 does not apply.
+- **Impact:** an admin watching the console can miss new DLQ growth or a new
+  undeliverable outbox event, which are exactly the signals the page exists to
+  surface.
+- **Fix plan:** give both queue queries a fixed `refetchInterval` (15s — the
+  lists are open-ended, so there is no terminal state at which to stop). Keep
+  the replay mutations and their immediate refetches; read-side refresh only.
+- **Acceptance criteria:**
+  - a fake-timer component test proves a new DLQ job and outbox event appear
+    without an admin action;
+  - existing replay/credit-adjustment tests stay green with real timers;
+  - no change to admin write endpoints or their audit rows.
+- **Effort:** ~1 hour.
+- **Resolution:** both `['admin', 'dlq']` and `['admin', 'outbox']` now poll
+  every 15s; replay mutations still refetch immediately. No write endpoint or
+  audit row changed. Coverage: a fake-timer component test proves rows created
+  by workers appear without an operator click.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -712,9 +739,9 @@ the next issue.
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
 6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-7. Remaining P2/P3 items, starting with LIVE-006–LIVE-011, §2.6 and §2.8, the
+7. Remaining P2/P3 items, starting with LIVE-007–LIVE-011, §2.6 and §2.8, the
    documentation contradictions from §2.8.1, and the Phase 10 polish items.
-   LIVE-004 and LIVE-005 are closed locally (RF-20/RF-21).
+   LIVE-004–LIVE-006 are closed locally (RF-20–RF-22).
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
@@ -747,6 +774,7 @@ green tests.
 | LIVE-003                          | Wallet balances refresh at reserve and settlement without a reload             |
 | LIVE-004                          | Publish badges follow worker transitions and polling stops when settled        |
 | LIVE-005                          | Calendar chips follow publish transitions; polling stops on settlement         |
+| LIVE-006                          | Admin DLQ/outbox rows appear without a reload                                  |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |
