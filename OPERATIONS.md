@@ -29,6 +29,7 @@ checks are marked as unverified.
 2. Check the API process:
    ```bash
    curl -fsS https://api.example.com/health/live
+   curl -fsS https://api.example.com/health/ready
    curl -fsS https://api.example.com/metrics | grep -E 'renderflow_(stuck_jobs|ledger_drift_users|outbox_abandoned_events|queue_depth|collector_ok)'
    ```
 3. Check that every worker process is running and not crash-looping.
@@ -77,12 +78,14 @@ These are known gaps, not hypotheticals:
 - **The Redis scrape target is not an exporter.** `redis:6379` does not serve
   `/metrics`. Use a Redis exporter or remove the target.
 - **Alertmanager is deployed in the observability profile.** Prometheus sends
-  firing alerts to `alertmanager:9093`; Alertmanager routes them to Slack when
-  `SLACK_WEBHOOK_URL` is set. Without a webhook it still starts and exposes
-  firing alerts on `:9093`, but nothing leaves the host.
+  firing alerts to `alertmanager:9093`; Alertmanager requires `SLACK_WEBHOOK_URL`
+  (Compose interpolation fails without it, even outside the profile). A loopback
+  no-op URL is fine for CI; use a real webhook or alerts are silently dropped.
 - **Grafana has provisioned dashboards and datasources**, but the panels have
-  never been rendered in this environment because Docker is unavailable. Validate
-  the dashboard before relying on it.
+  never been rendered in this environment because Docker is unavailable. Admin
+  credentials come from `GF_SECURITY_ADMIN_USER` and
+  `GF_SECURITY_ADMIN_PASSWORD` (no `admin/admin` default). Validate the dashboard
+  before relying on it.
 - **`renderflow_queue_depth` is sampled by the API**, not by workers. If the API
   is down, queue depth is stale.
 
@@ -363,7 +366,9 @@ error; that is deliberate and safer than silently using a wrong key.
 ## 10. Scaling
 
 - Do not run more than one API replica until the rate limiter uses a shared
-  store. Today's limiter is per-process; N replicas multiply the effective limit.
+  store. With `RATE_LIMIT_STORE=memory` the limiter is per-process and N replicas
+  multiply the effective limit; the Render Blueprint and Railway demo set
+  `redis`.
 - Content, media and publisher workers can scale horizontally.
 - Analytics worker and reaper are single-leader. A second replica loses the
   advisory lock and exits cleanly; it is not a hot spare. Use an orchestrator
@@ -376,12 +381,14 @@ error; that is deliberate and safer than silently using a wrong key.
 
 ## 11. Known operational gaps
 
-- Readiness is not dependency-aware.
+- Readiness is dependency-aware, but only the Render Blueprint and Railway API
+  configure it as their health check; other orchestrators must set it explicitly.
 - Worker metrics are process-only; the database-derived gauges come from the API.
-- Alertmanager is deployed, but Slack delivery requires `SLACK_WEBHOOK_URL`; the
-  local default is a placeholder receiver.
+- Alertmanager is deployed, but Slack delivery requires a real `SLACK_WEBHOOK_URL`;
+  the local/CI placeholder is a loopback no-op receiver.
 - Grafana panels have not been rendered in this environment.
-- Rate limits are per-process.
+- Rate limits are per-process unless `RATE_LIMIT_STORE=redis`, as set by the
+  Render Blueprint and the Railway demo.
 - Real email, social, AI and billing providers are not connected.
 - No production API host exists in the current Vercel deployment.
 - There is no replay path for a terminal publish failure. A failed `publish_jobs`

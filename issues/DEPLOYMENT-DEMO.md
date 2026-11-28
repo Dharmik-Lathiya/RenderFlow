@@ -18,6 +18,7 @@ Vercel (free)          Railway ($5/month)
 │ Next.js  │           │ apps/content-worker                      │
 └──────────┘           │ apps/media-worker                        │
                        │ apps/publisher-worker                    │
+                       │ apps/analytics-worker                    │
                        │ apps/outbox-relay                        │
                        │ apps/reaper                              │
                        └─────────────┬───────────┬───────────────┘
@@ -98,6 +99,7 @@ For each service, set the **root directory** and **start command**:
 | content-worker   | `apps/content-worker`   | `node dist/main.js` |
 | media-worker     | `apps/media-worker`     | `node dist/main.js` |
 | publisher-worker | `apps/publisher-worker` | `node dist/main.js` |
+| analytics-worker | `apps/analytics-worker` | `node dist/main.js` |
 | outbox-relay     | `apps/outbox-relay`     | `node dist/main.js` |
 | reaper           | `apps/reaper`           | `node dist/main.js` |
 
@@ -115,6 +117,7 @@ builder = "nixpacks"
 name = "api"
 source = "apps/api"
 startCommand = "node dist/main.js"
+healthcheckPath = "/health/ready"
 
 [[services]]
 name = "content-worker"
@@ -132,6 +135,11 @@ source = "apps/publisher-worker"
 startCommand = "node dist/main.js"
 
 [[services]]
+name = "analytics-worker"
+source = "apps/analytics-worker"
+startCommand = "node dist/main.js"
+
+[[services]]
 name = "outbox-relay"
 source = "apps/outbox-relay"
 startCommand = "node dist/main.js"
@@ -141,6 +149,11 @@ name = "reaper"
 source = "apps/reaper"
 startCommand = "node dist/main.js"
 ```
+
+The checked-in `railway.toml` matches this list, including `analytics-worker`:
+without it metrics snapshots never run. The API's `healthcheckPath` must be
+`/health/ready`, not `/health/live`, so Railway withholds traffic when Postgres,
+Redis or S3 is unreachable.
 
 #### Step 5c — Set environment variables on Railway (api service)
 
@@ -302,7 +315,7 @@ curl https://api.up.railway.app/metrics | grep renderflow_
   generation job. 10,000 commands = ~500 generation jobs/day. More than enough.
 - **Cloudflare R2 free tier:** 10 GB storage, 10M read operations/month. Fine.
 - **Vercel free tier:** Unlimited hobby deploys.
-- **Railway hobby plan:** $5/month flat. Covers all 6 services.
+- **Railway hobby plan:** $5/month flat. Covers all 7 services (API plus six workers).
 
 **Total: $5/month** (Railway only) while the demo is active. Delete the Railway
 project when the job search is over.
@@ -336,6 +349,12 @@ To prevent random internet users from abusing the demo deployment:
 - [ ] `EMAIL_PROVIDER=none` (not `log`) unless a sender domain is verified
 - [ ] `BILLING_PROVIDER=disabled` (`stub` is refused in production)
 - [ ] `RATE_LIMIT_STORE=redis`, `TRUST_PROXY=1`
+- [ ] Railway API healthcheck path is `/health/ready` (service settings or
+      `railway.toml`); `/health/live` is liveness only
+- [ ] `railway.toml` and the Render Blueprint both run all six workers, including
+      `analytics-worker`
+- [ ] On Render, Redis has `ipAllowList: []` (no public endpoint) and real S3
+      credentials are set in the dashboard (`sync: false`)
 - [ ] `BULL_BOARD_ENABLED=false`
 - [ ] Migrations ran: `pnpm db:migrate`
 - [ ] Seed ran: `pnpm db:seed`

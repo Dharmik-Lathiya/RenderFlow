@@ -126,7 +126,11 @@ service directly with `node apps/<app>/dist/main.js`. Do not replace those start
 commands with `pnpm --filter ... start`: pnpm's recursive wrapper can terminate
 with `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` on Render even when the underlying
 process exits cleanly. The Node version is pinned in `.node-version`, and the
-API uses Render's injected `PORT` unless `API_PORT` is set explicitly.
+API uses Render's injected `PORT` unless `API_PORT` is set explicitly. The
+Blueprint's Redis has an empty `ipAllowList` (internal-only) and routes traffic
+only on `/health/ready`; its S3 credentials are operator-supplied with
+`sync: false`, so none are committed. See
+[`issues/DEPLOYMENT-RENDER.md`](./issues/DEPLOYMENT-RENDER.md).
 
 ## 4. Configuration
 
@@ -156,6 +160,14 @@ or commit them. At minimum:
 
 Generate secrets with `openssl rand -base64 48` for JWT secrets and
 `openssl rand -base64 32` for `TOKEN_ENCRYPTION_KEY`.
+
+The local Compose file additionally requires `GF_SECURITY_ADMIN_USER`,
+`GF_SECURITY_ADMIN_PASSWORD` and `SLACK_WEBHOOK_URL` at parse time, even when
+the observability profile is disabled. `.env.example` carries local-only
+placeholders: generate a real Grafana password before publishing port 3001, and
+set a real Slack incoming webhook for alert delivery. A loopback no-op URL is
+acceptable for CI smoke runs, but a fake Slack URL looks healthy while dropping
+every alert.
 
 ### Production-safe feature settings
 
@@ -257,6 +269,9 @@ Deploy the API image with the production environment. It should:
 Use `/health/ready` as the dependency gate: it probes PostgreSQL, Redis and S3
 and returns 503 when any is down. `/health/live` answers without touching a
 dependency, so a transient outage does not cause an unnecessary restart.
+Configure `/health/ready` as the Render `healthCheckPath` and the Railway API
+`healthcheckPath`; an instance that fails a dependency check must not receive
+traffic.
 
 ### Step 4 — Start the workers
 
@@ -299,6 +314,7 @@ Run these against the public aliases, not an SSO-protected deployment URL:
 
 ```bash
 curl -fsS https://api.example.com/health/live
+curl -fsS https://api.example.com/health/ready
 curl -fsS https://api.example.com/metrics | grep renderflow_
 curl -fsS https://api.example.com/api/v1/credits/pricing
 curl -fsSI https://app.example.com/ | head -20
@@ -357,7 +373,7 @@ auth then works without baking any URL into the bundle.
 3. Do **not** roll back the database with a destructive script; there are no down
    migrations. If the new schema is incompatible with the old image, fix forward
    or restore into a separate database and cut over.
-4. Confirm `/health/live`, `/metrics`, pricing and a generation path.
+4. Confirm `/health/live`, `/health/ready`, `/metrics`, pricing and a generation path.
 5. Check the outbox for a backlog and let the relay drain it.
 6. Check `publish_jobs` for jobs that may have been claimed during the rollback;
    the reaper reclaims expired leases.
@@ -404,8 +420,8 @@ provider keys:
 ```text
 Vercel (free)                 Railway ($5 hobby) or one compose host
 ┌──────────┐                  ┌─────────────────────────────────────────┐
-│ apps/web │ ───────────────► │ apps/api, content-worker, media-worker, │
-│ Next.js  │                  │ publisher-worker, outbox-relay, reaper  │
+│ apps/web │ ───────────────► │ apps/api, content, media, publisher,    │
+│ Next.js  │                  │ analytics-worker, outbox-relay, reaper  │
 └──────────┘                  └───────┬──────────────────┬──────────────┘
                                       │                  │
                               ┌───────▼──────┐   ┌───────▼───────┐
@@ -418,7 +434,7 @@ Vercel (free)                 Railway ($5 hobby) or one compose host
 ```
 
 The full setup checklist lives in [`issues/DEPLOYMENT-DEMO.md`](./issues/DEPLOYMENT-DEMO.md).
-Two things matter beyond the production guide:
+Three things matter beyond the production guide:
 
 1. **Set `RATE_LIMIT_STORE=redis` and `TRUST_PROXY=1`.** Railway and Vercel sit
    in front of the API; `memory` limits and an ignored forwarded header both
@@ -428,6 +444,10 @@ Two things matter beyond the production guide:
    a self-hosted database. Run `scripts/backup-restore-check.sh` against the
    provider at least once so the RPO in the interview is a measured number, not
    a plan.
+3. **Keep the manifests in parity.** `railway.toml` and `render.yaml` both list
+   all six workers, including `analytics-worker`, and both use `/health/ready`
+   as the API traffic gate. On Render the Redis instance is internal-only and
+   S3 credentials are supplied in the dashboard, not in the Blueprint.
 
 Demo credentials and the seeded brand/campaign come from
 `scripts/seed-demo.mjs`. It talks to the public API rather than inserting rows, so

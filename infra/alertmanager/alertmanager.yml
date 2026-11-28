@@ -4,10 +4,11 @@
 # firing alert. Without it the rules are a dashboard nobody watches.
 #
 # The Slack webhook is injected by Compose and expanded by Alertmanager's
-# `--config.expand-env` flag, so no secret is committed. When the variable is
-# unset, Compose supplies a syntactically valid placeholder: Alertmanager starts,
-# alerts are still grouped and visible on :9093, and delivery begins as soon as a
-# real webhook is configured.
+# `--config.expand-env` flag, so no secret is committed. Compose requires
+# SLACK_WEBHOOK_URL even when the observability profile is off; use a real
+# incoming webhook in a deployed stack, or a loopback no-op URL for CI smoke runs.
+# A fake Slack URL is not accepted here: it would look healthy while discarding
+# every alert.
 
 global:
   resolve_timeout: 5m

@@ -459,10 +459,10 @@ Three deliberate design decisions:
 
 - **The store is pluggable, behind `RATE_LIMIT_STORE`.** `memory` (the default)
   is correct for one API instance; `redis` shares one window across replicas via
-  an atomic Lua increment. Set `redis` before scaling out. A Redis outage
-  degrades to allowing traffic rather than failing the API closed, and IP keys
-  come from Express's `req.ip`, which honours `TRUST_PROXY` — a raw
-  `X-Forwarded-For` header is never trusted.
+  an atomic Lua increment. Set `redis` before scaling out; the Render Blueprint
+  and the Railway demo both set it. A Redis outage degrades to allowing traffic
+  rather than failing the API closed, and IP keys come from Express's `req.ip`,
+  which honours `TRUST_PROXY` — a raw `X-Forwarded-For` header is never trusted.
 - **Login carries a per-account limit as well as per-IP.** IP-only cannot stop a
   credential-stuffing run spread across many hosts but aimed at one account. The
   per-account limit is generous on purpose: a tight one is a lockout tool against
@@ -524,6 +524,10 @@ LOG_LEVEL=debug
 DATABASE_URL=postgresql://renderflow:renderflow@postgres:5432/renderflow
 REDIS_URL=redis://redis:6379
 
+# Rate limiting (full rule list in .env.example)
+RATE_LIMIT_ENABLED=true
+RATE_LIMIT_STORE=memory            # redis in the Render/Railway deployments
+
 # Auth
 JWT_ACCESS_SECRET=change-me
 JWT_REFRESH_SECRET=change-me-too
@@ -563,9 +567,10 @@ OPENAI_API_KEY=
 REPLICATE_API_TOKEN=
 ELEVENLABS_API_KEY=
 
-# Social (use mock locally; mock is refused in production, and real publishing
-# is unavailable until a real publish adapter is implemented)
-SOCIAL_PROVIDER=mock            # mock | real
+# Social (use mock locally; mock is refused in production. `real` gives
+# analytics-worker Instagram Graph metrics only; publisher-worker refuses it
+# until a real publish adapter is implemented)
+SOCIAL_PROVIDER=mock            # mock | real (real: metrics only, no publishing)
 INSTAGRAM_APP_ID=
 INSTAGRAM_APP_SECRET=
 LINKEDIN_CLIENT_ID=
@@ -575,6 +580,11 @@ OAUTH_REDIRECT_BASE=http://localhost:3000
 # Email / notifications
 SMTP_URL=smtp://mailhog:1025
 WEB_BASE_URL=http://localhost:3000
+
+# Observability (required by Compose even when the profile is off; local values)
+GF_SECURITY_ADMIN_USER=admin
+GF_SECURITY_ADMIN_PASSWORD=dev-only-change-me
+SLACK_WEBHOOK_URL=http://127.0.0.1:9/no-op   # loopback no-op for CI
 
 # Web
 NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
@@ -615,9 +625,15 @@ services:
   analytics-worker: { build: ..., env_file: .env }
   reaper: { build: ..., env_file: .env }
   prometheus: { image: prom/prometheus }
+  alertmanager: { image: prom/alertmanager, profiles: ['observability'] }
   grafana: { image: grafana/grafana, ports: ['3001:3000'] }
 volumes: { pgdata: {} }
 ```
+
+Compose interpolation requires `GF_SECURITY_ADMIN_USER`,
+`GF_SECURITY_ADMIN_PASSWORD` and `SLACK_WEBHOOK_URL` for every command, including
+infra-only ones: it parses the whole file before starting any service. No
+`admin/admin` default and no placeholder Slack receiver are baked into the file.
 
 ### 11.3 Tooling configuration
 
@@ -736,6 +752,24 @@ Two supported paths:
 - `updated_at` uses `$onUpdate`, the equivalent of Prisma's `@updatedAt`. It is
   applied in the application layer, so raw SQL must still set it explicitly -
   noted at each column.
+
+### 11.6 Deployment manifests (Render and Railway)
+
+The API and all workers run from the repository root; Vercel is web-only (11.5).
+The checked-in `render.yaml` Blueprint and `railway.toml` are the deployment
+source of truth, not dashboard state. Both list the same services, including
+`analytics-worker`, and gate the API on `/health/ready` so an instance whose DB,
+Redis or S3 dependency is down receives no traffic. `/health/live` stays a
+dependency-free liveness probe.
+
+Render's Key Value instance has `ipAllowList: []` — internal-only access, with
+`REDIS_HOST`/`REDIS_PORT` injected from the service. The Blueprint sets
+`RATE_LIMIT_STORE=redis` so counters survive restarts and are shared by replicas.
+S3 credentials are operator-supplied with `sync: false`; no placeholder or real
+credential is committed. The Railway demo follows the same configuration rules.
+See [`DEPLOYMENT.md`](./DEPLOYMENT.md),
+[`issues/DEPLOYMENT-RENDER.md`](./issues/DEPLOYMENT-RENDER.md) and
+[`issues/DEPLOYMENT-DEMO.md`](./issues/DEPLOYMENT-DEMO.md) for the runbooks.
 
 ---
 

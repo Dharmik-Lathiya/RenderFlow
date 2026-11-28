@@ -37,8 +37,10 @@ envVarGroups:
         generateValue: true
       - key: RATE_LIMIT_ENABLED
         value: 'true'
+      # Counters must be shared: a Blueprint web service can be scaled, and a
+      # restart with `memory` silently resets every limit.
       - key: RATE_LIMIT_STORE
-        value: memory
+        value: redis
       - key: EMAIL_PROVIDER
         value: none
       - key: BILLING_PROVIDER
@@ -51,8 +53,11 @@ envVarGroups:
         value: mock
       - key: SOCIAL_PROVIDER
         value: mock
-      # Placeholder storage lets the API boot. Uploads need a real S3-compatible
-      # bucket before asset generation can work; see KNOWN_LIMITATIONS.md.
+      # Supply a real S3-compatible bucket and credentials in the Render
+      # dashboard when applying the Blueprint. `sync: false` keeps a synced value
+      # instead of overwriting it with a fake one; no credentials live in git.
+      # Missing/invalid credentials make /health/ready report s3 down, so Render
+      # will not route traffic to the API until they are set.
       - key: S3_ENDPOINT
         value: https://s3.amazonaws.com
       - key: S3_REGION
@@ -60,9 +65,9 @@ envVarGroups:
       - key: S3_BUCKET
         value: renderflow-demo-assets
       - key: S3_ACCESS_KEY
-        value: demo-placeholder-access-key
+        sync: false
       - key: S3_SECRET_KEY
-        value: demo-placeholder-secret-key
+        sync: false
       - key: S3_FORCE_PATH_STYLE
         value: 'false'
       - key: QUEUE_PREFIX
@@ -83,9 +88,10 @@ services:
   - type: keyvalue
     name: renderflow-redis
     plan: free
-    ipAllowList:
-      - source: 0.0.0.0/0
-        description: public internet
+    # Render services reach Key Value over the private network. An empty allow
+    # list removes the public endpoint so queue data and rate-limit counters are
+    # not internet-reachable; no credentials are needed internally.
+    ipAllowList: []
     maxmemoryPolicy: noeviction
     persistenceMode: journal-snapshot
 
@@ -101,7 +107,9 @@ services:
     # ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL and exits 1, which marks a healthy
     # deploy as failed. Node receives SIGTERM itself and drains cleanly.
     startCommand: node apps/api/dist/main.js
-    healthCheckPath: /health/live
+    # Gate traffic on dependencies (DB, Redis, S3). /health/live stays available
+    # for liveness probes that must not fail during a transient dependency outage.
+    healthCheckPath: /health/ready
     envVars:
       - fromGroup: renderflow-app
       - key: DATABASE_URL

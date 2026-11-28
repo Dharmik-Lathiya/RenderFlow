@@ -20,7 +20,15 @@ workspace. The Blueprint builds from the **repository root** with the root
    - `renderflow-redis` (Key Value)
    - `renderflow-api` (web, `https://renderflow-nvgh.onrender.com`)
    - content, media, publisher, analytics, outbox-relay and reaper workers
-4. The API service's `initialDeployHook` runs `pnpm db:migrate:deploy && pnpm
+4. `renderflow-redis` has an empty `ipAllowList`: it is reachable only from
+   services inside this Render account. The API and workers receive `REDIS_HOST`
+   and `REDIS_PORT` through Blueprint service references; do not add a public
+   allow-list entry or a hand-written `REDIS_URL` to get a shell into it.
+5. Supply `S3_ACCESS_KEY` and `S3_SECRET_KEY` in the Render dashboard when the
+   Blueprint is applied. They are declared with `sync: false`, so no credential
+   value lives in git. Without them `/health/ready` reports `s3` down and Render
+   never routes traffic to the API, even though `/health/live` still answers.
+6. The API service's `initialDeployHook` runs `pnpm db:migrate:deploy && pnpm
 db:seed` once after its first successful deploy. If that hook is unavailable
    on your plan, run those two commands from the Render Shell for the API
    service before testing signup.
@@ -43,9 +51,12 @@ new Vercel deployment. A relative value here previously caused a self-rewrite to
 `/_not-found` and a 404 on signup.
 
 A new push to `main` redeploys Vercel with these values. The proxy only handles
-`/api/v1/*`, while health is mapped at `/health/live`; verify them separately:
+`/api/v1/*`. Render routes traffic only when `/health/ready` returns 200 (DB,
+Redis and S3 reachable); `/health/live` remains a liveness-only probe. Verify the
+API directly before testing the rewrite:
 
 ```bash
+curl -fsS https://renderflow-nvgh.onrender.com/health/ready
 curl -fsS https://renderflow-nvgh.onrender.com/health/live
 curl -sS -X POST https://renderflowapp.vercel.app/api/v1/auth/register \
   -H 'content-type: application/json' -d '{}'
@@ -127,8 +138,9 @@ there are no real provider credentials or publish adapters yet. Consequences:
 - signup/login, workspaces, brands, campaigns, credits and the browser journey
   work;
 - generated captions/images/reels are placeholders;
-- uploads need a real S3-compatible bucket (the values in the Blueprint are
-  placeholders that only let the API boot);
+- uploads need a real S3-compatible bucket: `S3_ACCESS_KEY` and `S3_SECRET_KEY`
+  are `sync: false` in the Blueprint and must be entered in the Render dashboard
+  (§2). Until then `/health/ready` reports `s3` down;
 - social publishing is unavailable.
 
 See `docs/engineering-audit/FINAL_PRODUCTION_REPORT.md` for the full
@@ -151,6 +163,8 @@ The same rule applies to the Vercel project, whose `installCommand` is
 | API start       | `node apps/api/dist/main.js`                                |
 | Worker start    | `node apps/<worker>/dist/main.js`                           |
 | Migrations/seed | `initialDeployHook: pnpm db:migrate:deploy && pnpm db:seed` |
+| Health check    | `healthCheckPath: /health/ready` (traffic gate)             |
+| Rate limiter    | `RATE_LIMIT_STORE=redis`                                    |
 
 The start commands call `node` directly on purpose. `pnpm --filter <pkg> start`
 is a recursive run; pnpm 12 reports a termination signal as
@@ -160,11 +174,16 @@ lets the app's own SIGTERM handler drain and return the real exit status.
 
 `PORT` is supplied by Render and must not be overridden in the service.
 `apps/api/src/config/env.ts` uses it as the fallback for `API_PORT`; an
-explicit `API_PORT` still wins. `/health/live` is the liveness check, and
-`/health/ready` is the dependency gate used before traffic is routed.
+explicit `API_PORT` still wins. The Blueprint's `healthCheckPath` is
+`/health/ready`: a failed DB, Redis or S3 probe removes the instance from
+rotation. `/health/live` has no dependency checks and is for external liveness
+monitoring only. With `RATE_LIMIT_STORE=redis`, all instances share one counter
+window; `memory` would multiply the configured limits by the replica count.
 
 Redis is injected as `REDIS_HOST` and `REDIS_PORT` from the Key Value service's
-`host` and `port` properties. Render internal connections need no credentials, so
+`host` and `port` properties. Its `ipAllowList` is empty, so the instance has no
+public endpoint; only services in this Render account can reach it. Render
+internal connections need no credentials, so
 the app builds a clean `redis://<host>:<port>` URL. `libs/queue` gives these
 provider-managed values precedence over `REDIS_URL`, which matters because Render
 preserves old environment variables when a Blueprint sync removes them: a stale
@@ -184,5 +203,5 @@ with `pnpm --filter ... start`. Re-syncing the Blueprint restores the direct
 `node` command. Verify with:
 
 ```bash
-curl -fsS https://renderflow-nvgh.onrender.com/health/live
+curl -fsS https://renderflow-nvgh.onrender.com/health/ready
 ```

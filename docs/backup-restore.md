@@ -4,13 +4,17 @@ Phase 10 asks for a backup/restore document and a drill. This is that runbook.
 It describes what to back up, how to prove a restore works, and the order to do
 it in without double-publishing a post or charging a credit twice.
 
-**The demo deployment uses Neon's automatic backups.** Neon takes continuous
-backups and offers point-in-time restore on its paid plans; enabling PITR is a
-project setting, not code. For a self-hosted Postgres (or an independent copy
-outside the database provider), `scripts/backup-to-s3.sh` takes a daily
-`pg_dump`, verifies the archive, uploads it with a SHA-256 sidecar, and prunes
-old objects. The drill (`scripts/backup-restore-check.sh`) is what proves either
-kind of backup can actually be restored.
+**The two deployment paths have different backup guarantees.** The Railway demo
+uses Neon, which takes continuous backups and offers point-in-time restore on
+paid plans; enabling PITR is a project setting, not code. The Render Blueprint
+provisions Render Postgres, whose provider backup settings are not represented
+in `render.yaml`; until a Render backup plan is configured and verified, treat
+the portable `pg_dump` path below as the recovery mechanism for that deployment.
+
+`scripts/backup-to-s3.sh` takes a daily `pg_dump`, verifies the archive, uploads
+it with a SHA-256 sidecar, and prunes old objects. The drill
+(`scripts/backup-restore-check.sh`) is what proves either kind of backup can
+actually be restored. A provider setting alone is not a tested restore.
 
 ## Targets
 
@@ -45,7 +49,7 @@ portable fallback and the restore drill, not a substitute for PITR.
 
 ## Scheduled backups
 
-### Option A — Neon (recommended for the demo)
+### Option A — Neon PITR (Railway demo)
 
 1. Create the project on a Neon plan that includes point-in-time restore.
 2. Enable **Point-in-time restore** in the project settings and note the
@@ -59,7 +63,7 @@ portable fallback and the restore drill, not a substitute for PITR.
 Neon's restore creates a new branch; it does not rewind the primary. Follow
 "Restoring production" below to cut over.
 
-### Option B — self-hosted `pg_dump` to S3
+### Option B — Render Postgres or self-hosted `pg_dump` to S3
 
 `scripts/backup-to-s3.sh` is the portable option. It needs `pg_dump`,
 `pg_restore`, `gzip`, `sha256sum` and the AWS CLI on the runner.

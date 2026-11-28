@@ -6,8 +6,11 @@
 #   docker compose --profile observability up -d        # + prometheus/grafana
 #
 # Compose reads the root `.env` for interpolation, so JWT and token-encryption
-# secrets stay out of this file. The application containers talk to services by
-# name (postgres, redis, minio); only the API and web ports are published.
+# secrets, the Grafana admin credentials and the Alertmanager webhook stay out of
+# this file. Interpolation happens for every command, including infra-only ones,
+# so those variables must be present even when the observability profile is off.
+# The application containers talk to services by name (postgres, redis, minio);
+# only the API and web ports are published.
 #
 # Every third-party image is pinned to a digest as well as a tag (SEC-08). A tag
 # is a mutable pointer: if `prom/prometheus:latest` were re-pointed at a poisoned
@@ -275,12 +278,12 @@ services:
       - '--config.file=/etc/alertmanager/alertmanager.yml'
       - '--storage.path=/alertmanager'
       # Expands ${SLACK_WEBHOOK_URL} from the environment. Without this flag the
-      # placeholder is sent literally and every notification fails.
+      # literal variable name is sent and every notification fails.
       - '--config.expand-env'
     environment:
-      # Compose supplies a valid placeholder when the operator has not set a
-      # webhook yet. Alertmanager still starts and shows alerts on :9093.
-      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-https://hooks.slack.com/services/REPLACE/REPLACE/REPLACE}
+      # No placeholder receiver: a fake webhook looks healthy while swallowing
+      # every alert. Set a real webhook, or a loopback no-op URL in CI.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:?SLACK_WEBHOOK_URL is required}
     volumes:
       - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanagerdata:/alertmanager
@@ -311,8 +314,10 @@ services:
     profiles: ['observability']
     restart: unless-stopped
     environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      # Never ship a published dashboard with admin/admin. Both values come from
+      # the operator's .env; CI generates an ephemeral password.
+      GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:?GF_SECURITY_ADMIN_USER is required}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?GF_SECURITY_ADMIN_PASSWORD is required}
       GF_USERS_ALLOW_SIGN_UP: 'false'
     volumes:
       - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
