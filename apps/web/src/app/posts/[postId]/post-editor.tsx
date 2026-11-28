@@ -23,6 +23,28 @@ import { JobProgressView, useJobProgress } from './job-progress';
 import styles from '../../../components/ui.module.css';
 
 /**
+ * A publish job changes in the worker, long after the Schedule request returns.
+ * Poll quickly once a worker owns the job, slowly while it is only scheduled
+ * (its due time can pass with the page open), and not at all once every row is
+ * terminal - an old post must not keep a query alive forever.
+ */
+const PUBLISH_ACTIVE_POLL_MS = 5_000;
+const PUBLISH_SCHEDULED_POLL_MS = 30_000;
+const TERMINAL_PUBLISH_STATUSES = new Set(['PUBLISHED', 'FAILED', 'CANCELLED']);
+
+function publishPollInterval(data: readonly { status: string }[] | undefined): number | false {
+  if (data === undefined || data.length === 0) {
+    return false;
+  }
+  if (data.every((job) => TERMINAL_PUBLISH_STATUSES.has(job.status))) {
+    return false;
+  }
+  return data.some((job) => job.status === 'QUEUED' || job.status === 'PUBLISHING')
+    ? PUBLISH_ACTIVE_POLL_MS
+    : PUBLISH_SCHEDULED_POLL_MS;
+}
+
+/**
  * The post editor: write it, generate it, approve it, schedule it.
  *
  * The order is the product. An EDITOR writes and generates; an APPROVER decides
@@ -50,6 +72,7 @@ export function PostEditor({ postId }: { postId: string }) {
     queryKey: ['publishes', postId],
     queryFn: () => api.posts.publishes(postId),
     enabled: post.isSuccess,
+    refetchInterval: (query) => publishPollInterval(query.state.data),
   });
 
   const [caption, setCaption] = useState<string | null>(null);

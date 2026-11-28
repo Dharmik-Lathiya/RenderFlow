@@ -36,8 +36,8 @@ and evidence that needs credentials or an external environment**: Redis outage
 posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
-2026-11-28; RF-18 (SSE lifecycle) and RF-19 (credit balances) are closed, so all
-three High-priority live defects are fixed locally.
+2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances) and RF-20 (publish
+status) are closed. All three High-priority defects and one P2 are fixed locally.
 
 ---
 
@@ -210,7 +210,7 @@ before the Medium/Low rows.
 | LIVE-001 | SSE timeout emits terminal `done`; web stops watching an unfinished job              | P1       | ✅ FIXED | RF-18; `stream-end` is non-terminal in the web watcher         |
 | LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | ✅ FIXED | RF-18; `close`/`destroyed` stop the tick loop                  |
 | LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | ✅ FIXED | RF-19; both wallet queries refresh at generation boundaries    |
-| LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | 🔴 OPEN  | `post-editor.tsx:49-53,402-414`                                |
+| LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | ✅ FIXED | RF-20; conditional `refetchInterval` on `publishes`            |
 | LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | 🔴 OPEN  | `calendar.tsx:49-88`                                           |
 | LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | 🔴 OPEN  | `admin-console.tsx:45-68`, `PROJECT.md:1360`                   |
 | LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | 🔴 OPEN  | `analytics-overview.tsx:39-43`, `campaign-analytics.tsx:21-24` |
@@ -631,6 +631,37 @@ the card is reviewed and the phase order is respected.
   `/auth/me` responses proving the shell moves 50/0 → 20/30 → 20/0 without a
   reload.
 
+### RF-20 — Show publish worker transitions in the editor (LIVE-004)
+
+- **Problem:** the editor fetches a post's publish history once. A job scheduled
+  as `SCHEDULED`/`QUEUED` keeps that badge forever because only the Schedule
+  mutation invalidates the query; the worker's `PUBLISHING → PUBLISHED/FAILED`
+  transitions never reach the screen while the page is open.
+- **Evidence:** `apps/web/src/app/posts/[postId]/post-editor.tsx:49-53` declares a
+  one-shot `publishes` query; `:402-414` invalidates it only after scheduling;
+  `:420-429` renders the status badge. Sibling surfaces already poll for the
+  same reason (`notification-center.tsx:36-39`, `shell.tsx:73-78`), so the gap
+  is local to this query.
+- **Impact:** a user watching a scheduled post sees a stale status until a
+  manual reload — including a failure, which is the transition they most need.
+- **Fix plan:** give `publishes` a conditional `refetchInterval`: a short
+  interval while any job is `QUEUED`/`PUBLISHING`, a longer one while jobs are
+  merely `SCHEDULED` (the due time can pass while the page is open), and `false`
+  once every job is terminal so an old post stops polling. Keep all existing
+  mutations and their invalidations; this is read-side refresh only.
+- **Acceptance criteria:**
+  - a component test with sequential `/posts/{postId}/publishes` responses and
+    fake timers proves `QUEUED → PUBLISHED` without user action;
+  - the same test proves no further requests after all jobs are terminal;
+  - no real network, no wall-clock sleeps, and no change to publish writing.
+- **Effort:** ~1.5 hours.
+- **Resolution:** `publishes` now uses a conditional `refetchInterval`: 5s while
+  any job is `QUEUED`/`PUBLISHING`, 30s while a job is only `SCHEDULED`, and off
+  once every row is terminal. No publish-writing code changed. Coverage: a
+  component test with sequential stub responses and fake timers proves
+  `QUEUED → PUBLISHED` without interaction, proves polling stops after
+  settlement, and proves the slower cadence for a future scheduled job.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -650,8 +681,9 @@ the next issue.
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
 6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-7. Remaining P2/P3 items, including LIVE-004–LIVE-011, §2.6 and §2.8, the
+7. Remaining P2/P3 items, starting with LIVE-005–LIVE-011, §2.6 and §2.8, the
    documentation contradictions from §2.8.1, and the Phase 10 polish items.
+   LIVE-004 is closed locally (RF-20).
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
@@ -682,6 +714,7 @@ green tests.
 | AUD-08/AUD-40                     | Jest handles traced to a test timer and two DB pools; teardown now closes them |
 | LIVE-001/LIVE-002                 | SSE timeout is non-terminal and disconnect stops server polling                |
 | LIVE-003                          | Wallet balances refresh at reserve and settlement without a reload             |
+| LIVE-004                          | Publish badges follow worker transitions and polling stops when settled        |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |

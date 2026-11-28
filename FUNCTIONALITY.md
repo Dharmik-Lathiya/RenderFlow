@@ -112,7 +112,9 @@ reel.
 
 - Approval and scheduling require the `APPROVER` capability.
 - A schedule writes a durable `publish_jobs` row and an outbox event. BullMQ
-  only wakes the publisher; Postgres remains the source of truth.
+  only wakes the publisher; Postgres remains the source of truth. The editor
+  polls publish status while a job can still change and stops once it settles,
+  so worker transitions appear without a reload.
 - Platform formatting is applied at schedule time, so the approved text is what
   gets published.
 - Publishing checks a stored `external_post_id`, the platform adapter's
