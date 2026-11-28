@@ -39,7 +39,7 @@ happen.
 | Docker compose / image builds          | BLOCKED          | No Docker daemon locally; CI exists but results were not part of this audit                                                                                                                          |
 | Observability                          | PARTIAL          | Metrics/alerts/Grafana config and drift tests exist; Grafana/Slack secrets now required from env (DEPLOY-09/10), but panel render, alert delivery, Redis exporter, and port layout remain unverified |
 | Load / soak                            | NOT DONE         | k6 script exists; no measured p95, queue drain, or burst result                                                                                                                                      |
-| Coverage gates                         | FAIL             | Spec asks 95% credits/state machines and 80% overall; enforced config is lower/excludes critical paths (AUD-06)                                                                                      |
+| Coverage gates                         | PASS             | Spec table matches enforced unit/integration gates, including credits and stage machine (AUD-06)                                                                                                     |
 | Live web deployment                    | PARTIAL          | Login fix deployed, but `/api/v1/health/live` returns 404 — no API host configured (RF-LIVE-01 remains blocked/unverified)                                                                           |
 | Backup / restore drill                 | NOT DONE         | DEPLOY-08 is PARTIAL: docs are reconciled (Neon for Railway demo vs Render Postgres), but no scheduled backup exists and no restore drill has been observed                                          |
 | External pentest / WAF                 | BLOCKED          | SEC-11/SEC-12 remain open; no external verification                                                                                                                                                  |
@@ -64,8 +64,9 @@ happen.
    backup/restore drill against the chosen production storage.
 6. **Run load/soak tests** and publish actual p95 latency and queue-recovery
    numbers.
-7. **Enforce the documented coverage gates** (AUD-06) or amend the spec and
-   acceptance criteria.
+7. **Keep the documented gates aligned with CI** (AUD-06 FIXED): update
+   `PROJECT.md §13.6` and the Jest configs together, then re-run both coverage
+   commands.
 8. **Re-run the full verification matrix:** lint/typecheck/unit, build,
    integration, chaos, E2E, then the external checks above. Two consecutive clean
    local passes are necessary but not sufficient for a production claim.

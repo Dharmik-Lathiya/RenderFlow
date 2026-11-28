@@ -61,8 +61,8 @@ plus `worker_id` so stale workers emit no events.
 
 ## Documentation / configuration gaps
 
-- Documented coverage gates (95% credits/state machines, 80% overall) are not
-  actually enforced by the Jest configs (AUD-06).
+- Coverage gates are now documented and enforced together (AUD-06 FIXED): a
+  merged LCOV report with a true 95% floor is still a future improvement.
 - Several direct `process.env` reads bypass the validated config boundary
   (AUD-11/AUD-26).
 - `JWT_REFRESH_SECRET` was removed; refresh tokens stay opaque hashes

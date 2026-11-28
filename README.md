@@ -341,14 +341,15 @@ pnpm test:chaos
 | E2E         | Playwright            | real user journeys against compose             |
 | Load        | k6                    | public read throughput (manual; not in CI)     |
 
-Coverage gates: unit ≥ 80 % overall; integration ≥ 70 % on the database-backed
-files it collects. `PROJECT.md` §13.6 targets 95 % for `libs/credits` and the state
-machines and 80 % overall when the reports are merged. Mocks are used for every
-external API — tests never call a real provider.
+Coverage gates: unit ≥ 80 % overall and ≥ 90 % lines for the stage machine;
+integration ≥ 70 % overall and ≥ 85 % lines for `libs/credits`. The full enforced
+table is in `PROJECT.md` §13.6, and a test fails CI if the spec and Jest configs
+ever disagree. Mocks are used for every external API — tests never call a real
+provider.
 
-Current: **1127 unit tests** (88 suites), **530 integration tests** (31 suites),
+Current: **1247 unit tests** (98 suites), **550 integration tests** (31 suites),
 **40 chaos assertions** and 14/14 browser journeys passing. Unit coverage is
-87.34 % lines / 80.21 % branches; integration coverage is 88.01 % lines / 72.24 %
+88.46 % lines / 81.32 % branches; integration coverage is 88.24 % lines / 72.20 %
 branches.
 
 ---

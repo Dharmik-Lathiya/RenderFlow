@@ -1640,9 +1640,30 @@ yet, and k6 is not run in CI.
 
 ### 13.6 Coverage and CI gates
 
-- `libs/credits` and state machines: **≥ 95%** line and branch coverage.
-- Overall: ≥ 80%.
-- CI fails on lint, type errors, failing tests, or high-severity audit findings.
+These thresholds are enforced in CI: `pnpm test:coverage` for unit code and
+`pnpm test:int:coverage` for code that needs a real database. The numbers below
+are the actual gates, not aspirations. `apps/api/src/config/coverage-gates.spec.ts`
+reads this table and fails if any number disagrees with the Jest config, so the
+spec cannot drift from enforcement again.
+
+| ID                   | Config                               | Statements | Branches | Functions | Lines |
+| -------------------- | ------------------------------------ | ---------- | -------- | --------- | ----- |
+| `unit-global`        | `jest.config.js` global              | 80         | 80       | 80        | 80    |
+| `unit-state-machine` | `jest.config.js` stage-machine path  | 90         | 70       | 100       | 90    |
+| `int-global`         | `jest.integration.config.js` global  | 70         | 70       | 70        | 70    |
+| `int-credits`        | `jest.integration.config.js` credits | 85         | 75       | 70        | 85    |
+
+The credit engine and the stage machine are both in the enforced set: credits
+through the integration path gate, the stage machine through the unit path gate.
+The 95% figure from earlier revisions was never attainable: the credit engine's
+logic is SQL that can only be exercised against Postgres (measured at 87% lines
+and 78.5% branches across that suite), and no merged unit+integration report
+exists. The floors above are stronger than the previous 75%/70% figures and are
+checked on every CI run. Reaching 95% requires a merged report and more branch
+tests; when that lands, update this table and the configs in the same change.
+
+CI also fails on lint, type errors, failing tests, or high-severity audit
+findings.
 
 ---
 

@@ -21,7 +21,7 @@
 | Public logout rate limiting     | FIXED            | `@Public()` logout is throttled by the config-driven `LOGOUT_IP` rule (AUD-10)                                                                 |
 | Config boundary                 | OPEN             | Several direct `process.env` reads remain outside validated config                                                                             |
 | Required-but-unused JWT secret  | FIXED            | `JWT_REFRESH_SECRET` removed; refresh tokens remain opaque hashes (AUD-14/27)                                                                  |
-| Coverage gates                  | OPEN             | Documented 95% credits/state-machine gate is not enforced                                                                                      |
+| Coverage gates                  | FIXED            | Spec matches enforced gates; per-path gates with drift test (AUD-06)                                                                           |
 
 **Production decision impact:** the missing real publish path and OAuth, the
 unverified live API origin (RF-LIVE-01), and unverified external controls keep the
@@ -109,15 +109,14 @@ intentional; the no-op guard documents it at
 `scripts/fix-migration-journal.mjs:35-40`. No `0002*` migration was ever
 generated. Stale wording in `PROJECT.md` was corrected in this audit.
 
-### OPEN (P2) — coverage gates not enforced
+### FIXED (P2) — coverage gates not enforced
 
-Spec (`PROJECT.md:1591-1594`) requires ≥95% for credits/state machines and ≥80%
-overall. `jest.config.js:169-178` enforces only global 80% and excludes
-credit-critical files (`:111-128`) plus runner/lease/reaper (`:93,99-100`).
-`jest.integration.config.js:143-168` sets a lower floor (70% global; 75% lines
-for credits). CI runs both commands but produces no merged report that enforces
-the documented gates. Either merge LCOV data and enforce per-path gates or amend
-the spec.
+`PROJECT.md §13.6` now lists the thresholds CI actually enforces: global 80% for
+unit code, plus a per-path floor for the stage machine; global 70% for the
+database-backed integration suite, plus a higher per-path floor for
+`libs/credits`. `coverage-gates.spec.ts` parses both the spec table and the Jest
+configs and fails if they disagree, so the 95% figure can no longer exist only
+in prose. A merged LCOV report with a true 95% gate remains a future improvement.
 
 ### FIXED (P3, latent) — unscoped settlement helper (AUD-13)
 

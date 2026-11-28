@@ -140,13 +140,13 @@ module.exports = {
   ],
   coverageDirectory: '<rootDir>/coverage-integration',
   coverageReporters: ['text-summary', 'lcov'],
-  // A floor, not the PROJECT.md section 13.6 target.
+  // Enforced floors documented in PROJECT.md §13.6, not aspirations.
   //
-  // Section 13.6 asks for >= 95% on libs/credits and >= 80% overall. The unit
-  // gate (jest.config.js) enforces 80% on everything unit-testable. This gate
-  // covers only integration-verified files and is set at 70% so that adding a
-  // new database-backed path cannot silently ship untested; it is expected to
-  // rise as more phases land integration suites.
+  // The unit gate (jest.config.js) enforces 80% on everything unit-testable.
+  // This gate covers only integration-verified files: 70% globally and a higher
+  // per-path bar for the credit engine, whose logic is SQL that cannot be
+  // exercised by unit tests. coverage-gates.spec.ts fails if the spec table and
+  // these numbers ever disagree.
   //
   // `perPath` for libs/credits rather than a global figure: the credit engine is
   // the part of this codebase where untested code is a money bug, so it gets a
@@ -160,10 +160,10 @@ module.exports = {
       statements: 70,
     },
     './libs/credits/src/': {
-      branches: 70,
-      functions: 60,
-      lines: 75,
-      statements: 75,
+      branches: 75,
+      functions: 70,
+      lines: 85,
+      statements: 85,
     },
   },
 };

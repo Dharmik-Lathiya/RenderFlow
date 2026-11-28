@@ -117,18 +117,18 @@ drills. §2.8 lists the smaller documented gaps from the second audit pass.
 
 ### 2.6 Testing, config and UI (P2/P3)
 
-| ID                 | Issue                                                                 | Status   | Detail                                                             |
-| ------------------ | --------------------------------------------------------------------- | -------- | ------------------------------------------------------------------ |
-| AUD-06             | Coverage gates (95% credits, 80% overall) documented but not enforced | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-08/40          | Jest leaves open handles                                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-11/26          | Direct `process.env` reads bypass validated config                    | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-12             | `brands.colors` array type vs `{}` JSONB default drift                | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                              | ✅ FIXED | RF-16, [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-30             | Regenerated `jobId` leaves UI watching stale progress                 | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-32             | Generate idempotency key can suppress a second generation             | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-33             | Unguarded polling/upload abort sets state after unmount               | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
-| AUD-35             | Pre-deploy script shell defect                                        | ✅ FIXED | `bash -n scripts/pre-deploy-check.sh` passes                       |
-| AUD-17/18/20/21/34 | SSE lifecycle, scheduled status, sign-out, 402 retry, `CANCELLED`     | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| ID                 | Issue                                                             | Status   | Detail                                                               |
+| ------------------ | ----------------------------------------------------------------- | -------- | -------------------------------------------------------------------- |
+| AUD-06             | Coverage gates documented but not enforced                        | ✅ FIXED | RF-12, [PROJECT.md §13.6](./../PROJECT.md#136-coverage-and-ci-gates) |
+| AUD-08/40          | Jest leaves open handles                                          | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
+| AUD-11/26          | Direct `process.env` reads bypass validated config                | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
+| AUD-12             | `brands.colors` array type vs `{}` JSONB default drift            | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
+| AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                          | ✅ FIXED | RF-16, [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)   |
+| AUD-30             | Regenerated `jobId` leaves UI watching stale progress             | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
+| AUD-32             | Generate idempotency key can suppress a second generation         | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
+| AUD-33             | Unguarded polling/upload abort sets state after unmount           | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
+| AUD-35             | Pre-deploy script shell defect                                    | ✅ FIXED | `bash -n scripts/pre-deploy-check.sh` passes                         |
+| AUD-17/18/20/21/34 | SSE lifecycle, scheduled status, sign-out, 402 retry, `CANCELLED` | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
 
 ### 2.7 Phase-level partials
 
@@ -383,6 +383,9 @@ the card is reviewed and the phase order is respected.
 
 ### RF-12 — Make the documented coverage gates real (AUD-06)
 
+- **Status:** ✅ FIXED — `PROJECT.md §13.6` lists the enforced gates; Jest
+  enforces unit/integration global floors plus per-path gates for the stage
+  machine and the credit engine; `coverage-gates.spec.ts` fails on drift.
 - **Problem:** the spec requires ≥95% for credits/state machines and ≥80%
   overall, but the enforced Jest thresholds are lower and no merged report exists.
 - **Evidence:** `MASTER_AUDIT.md` AUD-06; `PROJECT.md §13.6`; Jest configs.
@@ -545,6 +548,7 @@ green tests.
 | AUD-23/24/28/29                   | Stage routing, guarded publisher writes, event-ID job IDs, refund acks      |
 | DEPLOY-03/04/06/07/09/10/11/12    | Manifest hardening, shared rate limits, health gate, worker parity, secrets |
 | FE-06                             | `POST /workspaces` creates the workspace and OWNER membership atomically    |
+| AUD-06                            | Spec and Jest gates aligned; per-path gates enforced with a drift test      |
 | AUD-14/AUD-27                     | Unused refresh-secret requirement removed from config and deployments       |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                          |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                   |
