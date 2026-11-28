@@ -215,9 +215,20 @@ export function useJobProgress(jobId: string | null): JobProgress {
       source.addEventListener('progress', (event) => {
         try {
           absorb(jobSchema.parse(JSON.parse((event as MessageEvent<string>).data)));
+          // A checkpoint means the recovered stream is delivering data. Two
+          // sources for the same job would just duplicate requests.
+          stopPolling();
         } catch {
           // A malformed frame is the server's problem, not the user's; the poll
           // will produce a correct one shortly.
+        }
+      });
+
+      source.addEventListener('open', () => {
+        // EventSource reconnects on its own. Once it is back, the backstop has
+        // done its job; a future `error` can start it again if the stream drops.
+        if (!cancelled) {
+          stopPolling();
         }
       });
 

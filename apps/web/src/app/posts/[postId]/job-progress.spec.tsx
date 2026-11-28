@@ -193,6 +193,44 @@ describe('useJobProgress lifecycle', () => {
     return { source, unmount: hook.unmount };
   }
 
+  it('stops the fallback poll when the stream reconnects', async () => {
+    const { source, unmount } = await startFallbackPoll();
+
+    act(() => {
+      source.emit('open');
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(6_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // A later drop must be able to start the backstop again. Stopping it on
+    // `open` may not turn a flaky connection into a permanent single source.
+    act(() => {
+      source.emit('error');
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    unmount();
+  });
+
+  it('stops the fallback poll when a valid checkpoint arrives', async () => {
+    const { source, unmount } = await startFallbackPoll();
+
+    act(() => {
+      source.emit('progress', JSON.stringify(job({ status: 'PROCESSING' })));
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(6_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    unmount();
+  });
+
   it('refreshes both wallet queries when a reserved job starts being watched', () => {
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     const hook = renderHook(() => useJobProgress('j1'), { wrapper });
