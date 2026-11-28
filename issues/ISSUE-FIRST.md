@@ -1,8 +1,8 @@
 # Issue-First Register — RenderFlow
 
-**Created:** 2026-11-27  
-**Reconciled:** 2026-11-27 against the current code and deployment configs.  
-**Purpose:** one place to see every issue in the project _before_ implementation starts.
+**Created:** 2026-11-27. **Reconciled:** 2026-11-28 against the current code
+and deployment configs. **Purpose:** one place to see every issue in the project
+_before_ implementation starts.
 
 "Issue-first" means no code change begins until the problem is written down with
 **evidence, impact, a fix plan, and acceptance criteria**. This file is the index

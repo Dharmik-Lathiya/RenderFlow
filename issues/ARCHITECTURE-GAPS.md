@@ -2,7 +2,8 @@
 
 All known architectural gaps found in `ARCHITECTURE.md §13` and `OPERATIONS.md §11`
 after a full review on 2026-11-01. Each gap has its root cause, what breaks in
-production because of it, and a concrete fix plan.
+production because of it, and a concrete fix plan. `issues/ISSUE-FIRST.md` is the
+current status authority; status lines added below reflect later fixes.
 
 These are the gaps that separate a portfolio project from a production system.
 Being able to explain each one — and the tradeoff that created it — is exactly
@@ -170,6 +171,10 @@ Update DEPLOYMENT.md: require RATE_LIMIT_STORE=redis for multi-replica deploys
 ### ARCH-05 — `notifications` queue has a producer but no consumer
 
 **Source:** `ARCHITECTURE.md §7`, `OPERATIONS.md §5.11`
+
+**Status:** ✅ Resolved — Option B is implemented: the notifications consumer
+drains the queue through the `EmailSender` seam; live email delivery still needs
+provider credentials (RF-10).
 
 **What it means:**
 When a publish fails, `post.publish_failed` is routed to the `notifications`

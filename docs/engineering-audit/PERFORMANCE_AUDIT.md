@@ -2,27 +2,30 @@
 
 > Read-only assessment plus locally executed verification, 2026-11-20.
 > This audit reports what was measured. It does not invent throughput numbers.
+> Statuses reconciled 2026-11-28 with the consolidated issue register; the
+> reliability defects below marked FIXED are implemented, not merely planned.
+> `issues/ISSUE-FIRST.md` is the current status authority.
 
 ## 1. Summary
 
-| Area                               | Status     | Notes                                                                                      |
-| ---------------------------------- | ---------- | ------------------------------------------------------------------------------------------ |
-| Credit reserve concurrency         | PASS       | 100 parallel reserves covered in `tests/integration/credit-engine.spec.ts`                 |
-| Stage machine / checkpoints        | PASS       | Unit + integration + chaos, including real SIGKILL resume                                  |
-| Lease / heartbeat mechanism        | PARTIAL    | Durable lease works; `HeartbeatHandle.lost` is not consumed by generation workers (AUD-09) |
-| Content→media handoff              | OPEN (P1)  | Completed-stage routing can leave a multi-stage job unfinished (AUD-23)                    |
-| Publisher lease ownership          | OPEN (P1)  | Post-claim writes are not all guarded by `worker_id` (AUD-24)                              |
-| Outbox at-least-once delivery      | PARTIAL    | Relay is transactional; deterministic BullMQ IDs need review (AUD-28)                      |
-| Queue backpressure / drain         | NOT TESTED | k6 load script exists; no load gate in CI                                                  |
-| Shutdown / drain order             | OPEN       | Dependency ordering needs verification (AUD-38)                                            |
-| Observability wiring               | PARTIAL    | Metrics/alerts/Grafana provisioned; Redis scrape target and `METRICS_PORT` need fixes      |
-| Grafana rendering / alert delivery | BLOCKED    | No Docker daemon and no real webhook receiver                                              |
+| Area                               | Status     | Notes                                                                                 |
+| ---------------------------------- | ---------- | ------------------------------------------------------------------------------------- |
+| Credit reserve concurrency         | PASS       | 100 parallel reserves covered in `tests/integration/credit-engine.spec.ts`            |
+| Stage machine / checkpoints        | PASS       | Unit + integration + chaos, including real SIGKILL resume                             |
+| Lease / heartbeat mechanism        | FIXED      | Confirmed lease loss aborts generation work (`JOB_LEASE_LOST`) (AUD-09)               |
+| Content→media handoff              | FIXED (P1) | `job.stage_completed` carries `nextStage`; the relay routes by it (AUD-23)            |
+| Publisher lease ownership          | FIXED (P1) | Post-claim writes are guarded by `status=PUBLISHING` and `worker_id` (AUD-24)         |
+| Outbox at-least-once delivery      | FIXED      | BullMQ IDs use the outbox row id; duplicate delivery dedupes (AUD-28)                 |
+| Queue backpressure / drain         | NOT TESTED | k6 load script exists; no load gate in CI                                             |
+| Shutdown / drain order             | OPEN       | Dependency ordering needs verification (AUD-38)                                       |
+| Observability wiring               | PARTIAL    | Metrics/alerts/Grafana provisioned; Redis scrape target and `METRICS_PORT` need fixes |
+| Grafana rendering / alert delivery | BLOCKED    | No Docker daemon and no real webhook receiver                                         |
 
 ## 2. What is verified
 
 - **Credit hot path.** Reserve/capture/refund are single guarded transactions.
   The integration suite exercises 100 parallel reserves and C1–C12 invariants;
-  all 533 integration tests pass on real Postgres.
+  all 543 integration tests pass on real Postgres in the reconciled tree.
 - **Rendering.** Real FFmpeg render tests produce real media locally; no mock is
   used for the render itself (`tests/integration/ffmpeg-render.spec.ts`).
 - **Failure recovery.** Chaos R1–R5 passes 40/40, including a real SIGKILL inside
@@ -36,9 +39,12 @@
   journey completes in roughly 24–28 s locally, with the full signup→schedule
   flow around 4–6 s per project. These numbers describe the test harness only.
 
-## 3. Open reliability defects
+## 3. Reliability defects from the audit pass (current status)
 
-### AUD-23 — content→media handoff can stall (P1)
+The issue descriptions below are historical; the FIXED labels are current as of
+2026-11-28. Open items remain listed only where external evidence is needed.
+
+### AUD-23 — content→media handoff can stall (P1, FIXED)
 
 `libs/jobs/src/runner.ts` emits `job.stage_completed` with the **completed**
 stage. The outbox relay routes directly from that stage using the owner map in
@@ -49,30 +55,31 @@ complete, so credits can remain reserved indefinitely. The integration test at
 `tests/integration/job-runner.spec.ts:421-443` currently codifies the completed-
 stage routing.
 
-Fix: emit or route the **next** stage and add a relay→queue→worker integration
-test instead of calling `runJob()` directly.
+Fixed: the event carries `nextStage` and the relay routes by it, with a fallback
+for legacy events. Relay→queue coverage replaced the direct `runJob()` assertion.
 
-### AUD-09 — heartbeat loss is not propagated (P1)
+### AUD-09 — heartbeat loss is not propagated (P1, FIXED)
 
-`HeartbeatHandle.lost` is created by the lease machinery but never consumed by
-`handleGenerationJob`; provider calls are not signal-aware. A worker that loses
-its lease can keep rendering and race the reaper. Fix: propagate an abort signal
-into the runner and provider calls, with a regression test that loses the lease
-mid-stage.
+`HeartbeatHandle.lost` was created by the lease machinery but never consumed by
+`handleGenerationJob`. Fixed: only a confirmed lease loss (`renewLease === false`)
+aborts the stage; a transient database error is retried, and a stale worker
+settles nothing.
 
-### AUD-24 — publisher lease ownership after claim (P1)
+### AUD-24 — publisher lease ownership after claim (P1, FIXED)
 
 The initial publish claim is guarded (`libs/social/src/publisher.ts:112-157`),
 but release, reclaim, heartbeat, failure update, and `markPublished` filter only
 by job ID (`processor.ts:200-215,489-502,521-541`; `publisher.ts:275-286,307-326`).
 A stale worker can extend or clear another worker's lease and overwrite terminal
-status. Fix: guard every post-claim write with `status='PUBLISHING' AND worker_id=…`.
+status. Fixed: every post-claim write is guarded with
+`status='PUBLISHING' AND worker_id=…`.
 
-### AUD-28 / AUD-29 — outbox and refund message semantics
+### AUD-28 / AUD-29 — outbox and refund message semantics (FIXED)
 
-Deterministic BullMQ IDs derived from an insufficiently unique event identity can
-collapse distinct outbox events, and `credits.refunded` messages need explicit
-terminal no-op/ack semantics. Both need regression tests before production.
+Deterministic BullMQ IDs derived from an insufficiently unique event identity
+could collapse distinct outbox events, and `credits.refunded` messages lacked
+explicit terminal no-op/ack semantics. Fixed: job IDs use the outbox row id,
+refunds are acked in place, and replay tests cover the terminal no-op path.
 
 ### AUD-08 / AUD-40 — Jest open handles
 
@@ -104,9 +111,9 @@ substitute for MinIO or the production object store.
 
 ## 5. Recommendations before any production claim
 
-1. Fix AUD-23 and AUD-24, then add relay→queue and lease-race integration tests.
-2. Consume heartbeat loss (AUD-09) and prove mid-stage cancellation.
-3. Resolve outbox/refund message semantics (AUD-28/AUD-29).
+1. ~~Fix AUD-23 and AUD-24, then add relay→queue and lease-race integration tests.~~ DONE.
+2. ~~Consume heartbeat loss (AUD-09) and prove mid-stage cancellation.~~ DONE.
+3. ~~Resolve outbox/refund message semantics (AUD-28/AUD-29).~~ DONE.
 4. Run k6 load and same-minute publish tests; record actual p95 and recovery times.
 5. Fix observability wiring (AUD-35–AUD-38) and verify Grafana/alert delivery in
    the compose stack once Docker is available.
