@@ -68,18 +68,28 @@ describe('withTimeout', () => {
   it('aborts the signal it was given, not just the promise', async () => {
     // A `Promise.race` would reject while the underlying request kept running
     // and kept its socket. The provider needs the signal to actually stop.
-    let sawAbort = false;
-    const work = (signal: AbortSignal) =>
-      new Promise<string>((resolve, reject) => {
-        signal.addEventListener('abort', () => {
-          sawAbort = true;
-          reject(new Error('aborted'));
+    jest.useFakeTimers();
+    try {
+      let sawAbort = false;
+      const work = (signal: AbortSignal) =>
+        new Promise<string>((resolve, reject) => {
+          const late = setTimeout(() => resolve('too late'), 5_000);
+          signal.addEventListener('abort', () => {
+            // A provider that respects its signal also releases its own timer;
+            // otherwise the test leaves a five-second handle behind.
+            clearTimeout(late);
+            sawAbort = true;
+            reject(new Error('aborted'));
+          });
         });
-        setTimeout(() => resolve('too late'), 5_000);
-      });
 
-    await expect(withTimeout('p', 20, work)).rejects.toThrow(/timed out/);
-    expect(sawAbort).toBe(true);
+      const timedOut = expect(withTimeout('p', 20, work)).rejects.toThrow(/timed out/);
+      await jest.advanceTimersByTimeAsync(20);
+      await timedOut;
+      expect(sawAbort).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('reports a timeout as transient so the job is retried, not refunded', async () => {

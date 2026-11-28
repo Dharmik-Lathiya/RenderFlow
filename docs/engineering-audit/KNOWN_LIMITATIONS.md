@@ -39,7 +39,9 @@ plus `worker_id` so stale workers emit no events.
 - AUD-30/32/33 are **FIXED**: regenerated job ids reset progress state, the
   Generate idempotency key is intent-bound, and polling/upload aborts are
   guarded. AUD-31 was verified as a non-defect (no `done` reconciliation issue).
-- Jest leaves open handles in unit and integration runs (AUD-08/AUD-40).
+- Jest open handles (AUD-08/AUD-40) are FIXED: a test-owned timer and two
+  unclosed integration Postgres pools are now cleaned up; both configs exit in
+  normal worker mode and under `--detectOpenHandles`.
 - Shutdown drain ordering is unverified (AUD-38).
 
 ## Operational / deployment gaps

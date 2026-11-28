@@ -27,7 +27,12 @@ import {
   seedPrice,
   seedPricing,
 } from './helpers/credit-fixtures';
-import { setupTestDatabase, teardownTestDatabase, type TestDb } from './helpers/test-database';
+import {
+  setupTestDatabase,
+  teardownTestDatabase,
+  truncateAll,
+  type TestDb,
+} from './helpers/test-database';
 
 /**
  * Phase 2 credit engine (PROJECT.md section 12, DoD: "100 concurrent reserves
@@ -65,7 +70,7 @@ describe('credit engine (C3-C12)', () => {
   });
 
   beforeEach(async () => {
-    await teardownTestDatabase(db);
+    await truncateAll(db);
     await seedPricing(db);
   });
 

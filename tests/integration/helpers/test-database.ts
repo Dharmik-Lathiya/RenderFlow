@@ -7,6 +7,7 @@ import { Pool, type PoolClient } from 'pg';
 
 // The schema is imported through the package's public entry point, not its
 // source path, so these tests exercise the same module graph the API does.
+import { disconnectDb } from '@renderflow/db';
 import * as schema from '@renderflow/db';
 
 /**
@@ -27,7 +28,8 @@ import * as schema from '@renderflow/db';
 const REPO_ROOT = join(__dirname, '..', '..', '..');
 const MIGRATIONS_DIR = join(REPO_ROOT, 'libs', 'db', 'drizzle');
 
-export type TestDb = NodePgDatabase<typeof schema>;
+/** Drizzle handle plus the `pg.Pool` it owns, so teardown can end that pool. */
+export type TestDb = NodePgDatabase<typeof schema> & { $client: Pool };
 
 export function resolveTestDatabaseUrl(): string {
   const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -193,9 +195,20 @@ export function createTestPool(databaseUrl: string): Pool {
 
 export async function teardownTestDatabase(db: TestDb, pool?: Pool): Promise<void> {
   await truncateAll(db);
-  if (pool !== undefined) {
+
+  // `truncateAll` alone leaves the Pool opened by `createTestDb` alive. In a
+  // forked Jest worker that handle keeps the worker from exiting, so every
+  // integration suite prints "did not exit one second after the test run".
+  // End the pool this handle owns; a caller-supplied raw pool is separate.
+  await db.$client.end();
+  if (pool !== undefined && pool !== db.$client) {
     await pool.end();
   }
+
+  // Services constructed outside Nest (`new NotificationsService()` etc.) call
+  // `getDb()`, which opens the process-wide pool. The Nest harness closes its own
+  // handle, but these direct services would otherwise leave a second one behind.
+  await disconnectDb();
 }
 
 export type { PoolClient };

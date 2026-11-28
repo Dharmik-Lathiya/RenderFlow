@@ -95,7 +95,9 @@ happen.
 
 ## 5. Non-blocking follow-ups
 
-- Jest open handles (AUD-08/AUD-40).
+- Jest open handles (AUD-08/AUD-40) are FIXED: no warning from either Jest
+  config after cleaning up a test-owned timer and the integration harness's
+  Postgres pools.
 - Config-boundary cleanup (AUD-11/AUD-26). The unused `JWT_REFRESH_SECRET`
   (AUD-14/AUD-27) is FIXED.
 - `brands.colors` default (AUD-12) and scoped settlement helper (AUD-13) are

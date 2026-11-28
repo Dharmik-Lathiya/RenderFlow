@@ -11,7 +11,12 @@ import {
   type TestApp,
 } from './helpers/app-harness';
 import { UNIQUE_PASSWORD } from './helpers/env';
-import { setupTestDatabase, truncateAll, type TestDb } from './helpers/test-database';
+import {
+  setupTestDatabase,
+  teardownTestDatabase,
+  truncateAll,
+  type TestDb,
+} from './helpers/test-database';
 
 /**
  * Rate limiting over real HTTP (PROJECT.md section 15: "Rate limit auth and
@@ -38,7 +43,7 @@ describe('rate limiting (PROJECT.md section 15)', () => {
   });
 
   afterAll(async () => {
-    await truncateAll(db);
+    await teardownTestDatabase(db);
   });
 
   beforeEach(async () => {

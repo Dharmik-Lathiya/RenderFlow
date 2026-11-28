@@ -120,7 +120,7 @@ drills. §2.8 lists the smaller documented gaps from the second audit pass.
 | ID                 | Issue                                                             | Status   | Detail                                                               |
 | ------------------ | ----------------------------------------------------------------- | -------- | -------------------------------------------------------------------- |
 | AUD-06             | Coverage gates documented but not enforced                        | ✅ FIXED | RF-12, [PROJECT.md §13.6](./../PROJECT.md#136-coverage-and-ci-gates) |
-| AUD-08/40          | Jest leaves open handles                                          | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
+| AUD-08/40          | Jest leaves open handles                                          | ✅ FIXED | RF-17, [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)   |
 | AUD-11/26          | Direct `process.env` reads bypass validated config                | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
 | AUD-12             | `brands.colors` array type vs `{}` JSONB default drift            | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)          |
 | AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                          | ✅ FIXED | RF-16, [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)   |
@@ -524,6 +524,13 @@ the card is reviewed and the phase order is respected.
   - suites still pass with the same test counts, and no production behavior or
     assertion is weakened to silence the warning.
 - **Effort:** ~2 hours.
+- **Resolution:** the unit handle was a test-owned five-second timer in
+  `libs/ai/src/runtime.spec.ts`, not Redis/BullMQ. The abort test now uses fake
+  timers and clears its own timer. The integration warning had two further
+  causes: `setupTestDatabase()`'s `pg.Pool` and the `getDb()` singleton pool were
+  never ended. `teardownTestDatabase()` now closes both, and the two `beforeEach`
+  resets use `truncateAll()` so they do not close the pool mid-suite. Both Jest
+  configs exit cleanly with and without `--detectOpenHandles`.
 
 ---
 
@@ -554,31 +561,32 @@ green tests.
 
 ## 5. Closed records (kept for traceability)
 
-| ID                                | Closed by                                                                   |
-| --------------------------------- | --------------------------------------------------------------------------- |
-| AUD-01, AUD-03                    | Production fail-fast guards for mock AI/analytics providers                 |
-| AUD-07, AUD-15, AUD-39            | Stray temp file removed; migration gap documented; audit docs reconciled    |
-| AUD-16                            | Relative `/api/v1` base URL crash fixed (`c0d015f`)                         |
-| AUD-17, AUD-34                    | SSE lifecycle and `CANCELLED` terminal state fixed with regression tests    |
-| AUD-18                            | Schedule/cancel writes `SCHEDULED`/`APPROVED` atomically                    |
-| AUD-19                            | Ledger pagination `offset` passed through                                   |
-| AUD-20, AUD-21                    | Sign-out rejection handled; 402 is non-retryable                            |
-| AUD-25, AUD-31                    | Verified non-defects: token encryption, `done` reconciliation               |
-| AUD-30/32/33                      | Stale progress reset, intent-bound idempotency keys, abortable upload/poll  |
-| AUD-09/10/12/13                   | Lease-loss propagation, logout throttle, JSONB default, settled-job scope   |
-| AUD-22                            | `posts.created_by` + four-eyes approval, with legacy-null exception         |
-| AUD-23/24/28/29                   | Stage routing, guarded publisher writes, event-ID job IDs, refund acks      |
-| DEPLOY-03/04/06/07/09/10/11/12    | Manifest hardening, shared rate limits, health gate, worker parity, secrets |
-| FE-06                             | `POST /workspaces` creates the workspace and OWNER membership atomically    |
-| AUD-06                            | Spec and Jest gates aligned; per-path gates enforced with a drift test      |
-| AUD-14/AUD-27                     | Unused refresh-secret requirement removed from config and deployments       |
-| AUD-35                            | Pre-deploy script passes `bash -n`                                          |
-| SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                   |
-| SEC-05                            | Magic-byte MIME verification on upload                                      |
-| SEC-06                            | Refresh-token family revocation on reuse                                    |
-| SEC-07 / SEC-08 / SEC-09 / SEC-10 | CSP, digest pinning, Dependabot, Bull Board admin auth                      |
-| ARCH-02 / ARCH-05 / ARCH-08       | Worker metrics servers, notifications consumer, publish replay endpoint     |
-| Phase 11                          | Festival marketing generator shipped on the existing pipeline               |
+| ID                                | Closed by                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| AUD-01, AUD-03                    | Production fail-fast guards for mock AI/analytics providers                    |
+| AUD-07, AUD-15, AUD-39            | Stray temp file removed; migration gap documented; audit docs reconciled       |
+| AUD-16                            | Relative `/api/v1` base URL crash fixed (`c0d015f`)                            |
+| AUD-17, AUD-34                    | SSE lifecycle and `CANCELLED` terminal state fixed with regression tests       |
+| AUD-18                            | Schedule/cancel writes `SCHEDULED`/`APPROVED` atomically                       |
+| AUD-19                            | Ledger pagination `offset` passed through                                      |
+| AUD-20, AUD-21                    | Sign-out rejection handled; 402 is non-retryable                               |
+| AUD-25, AUD-31                    | Verified non-defects: token encryption, `done` reconciliation                  |
+| AUD-30/32/33                      | Stale progress reset, intent-bound idempotency keys, abortable upload/poll     |
+| AUD-09/10/12/13                   | Lease-loss propagation, logout throttle, JSONB default, settled-job scope      |
+| AUD-22                            | `posts.created_by` + four-eyes approval, with legacy-null exception            |
+| AUD-23/24/28/29                   | Stage routing, guarded publisher writes, event-ID job IDs, refund acks         |
+| DEPLOY-03/04/06/07/09/10/11/12    | Manifest hardening, shared rate limits, health gate, worker parity, secrets    |
+| FE-06                             | `POST /workspaces` creates the workspace and OWNER membership atomically       |
+| AUD-06                            | Spec and Jest gates aligned; per-path gates enforced with a drift test         |
+| AUD-14/AUD-27                     | Unused refresh-secret requirement removed from config and deployments          |
+| AUD-08/AUD-40                     | Jest handles traced to a test timer and two DB pools; teardown now closes them |
+| AUD-35                            | Pre-deploy script passes `bash -n`                                             |
+| SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
+| SEC-05                            | Magic-byte MIME verification on upload                                         |
+| SEC-06                            | Refresh-token family revocation on reuse                                       |
+| SEC-07 / SEC-08 / SEC-09 / SEC-10 | CSP, digest pinning, Dependabot, Bull Board admin auth                         |
+| ARCH-02 / ARCH-05 / ARCH-08       | Worker metrics servers, notifications consumer, publish replay endpoint        |
+| Phase 11                          | Festival marketing generator shipped on the existing pipeline                  |
 
 ---
 

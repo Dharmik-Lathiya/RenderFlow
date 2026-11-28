@@ -81,12 +81,19 @@ could collapse distinct outbox events, and `credits.refunded` messages lacked
 explicit terminal no-op/ack semantics. Fixed: job IDs use the outbox row id,
 refunds are acked in place, and replay tests cover the terminal no-op path.
 
-### AUD-08 / AUD-40 — Jest open handles
+### AUD-08 / AUD-40 — Jest open handles (FIXED)
 
-Both unit and integration runs print "did not exit one second after the test run"
-and the unit run reports a worker force-exit. This is a test-harness reliability
-problem: it hides teardown leaks and makes CI duration unpredictable. Investigate
-with `--detectOpenHandles`.
+The unit warning came from a five-second timer owned by the `withTimeout` abort
+test in `libs/ai/src/runtime.spec.ts`; it was never cleared when the abort
+listener rejected. The test now runs on fake timers and clears its own timer.
+
+The integration warning had a separate cause that in-band
+`--detectOpenHandles` could not expose: `setupTestDatabase()`'s `pg.Pool` and the
+`getDb()` singleton pool opened by directly constructed services were never
+ended. `teardownTestDatabase()` now closes both; two `beforeEach` resets use
+`truncateAll()` so they do not close the pool mid-suite. A regression spec
+asserts both pools are closed, and both Jest configs now exit cleanly in normal
+worker mode and with `--detectOpenHandles`.
 
 ### AUD-35–AUD-38 — operational wiring
 

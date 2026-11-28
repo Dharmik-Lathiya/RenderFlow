@@ -4,7 +4,12 @@ import { CreditError, getBalance, purchase, reconcileUser } from '@renderflow/cr
 import { creditLedger, users } from '@renderflow/db';
 
 import { createUserWithBonus, ledgerOf, uniqueEmail, walletOf } from './helpers/auth-fixtures';
-import { setupTestDatabase, teardownTestDatabase, type TestDb } from './helpers/test-database';
+import {
+  setupTestDatabase,
+  teardownTestDatabase,
+  truncateAll,
+  type TestDb,
+} from './helpers/test-database';
 
 /**
  * The PURCHASE ledger path (PROJECT.md section 5.3).
@@ -31,7 +36,7 @@ describe('purchases (PURCHASE ledger path)', () => {
   });
 
   beforeEach(async () => {
-    await teardownTestDatabase(db);
+    await truncateAll(db);
   });
 
   async function inTransaction<T>(
