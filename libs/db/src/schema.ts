@@ -898,7 +898,7 @@ export const brands = pgTable(
     colors: jsonb('colors')
       .$type<string[]>()
       .notNull()
-      .default(sql`'{}'::jsonb`),
+      .default(sql`'[]'::jsonb`),
     /** BCP-47-ish language tags, e.g. `en`, `hi`. */
     languages: text('languages')
       .array()
