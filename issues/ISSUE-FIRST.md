@@ -418,6 +418,37 @@ the card is reviewed and the phase order is respected.
   rotation; an upload and a test alert succeed with real credentials.
 - **Effort:** ~4 hours + provider values.
 
+### RF-15 — Cancel a generation job and release its reservation (CRED-06)
+
+- **Problem:** there is no API to cancel a `PENDING` or `PROCESSING` generation
+  job. Reserved credits stay pinned until the worker finishes, exhausts retries,
+  or the reaper gives up, and a client cannot stop work it no longer wants.
+- **Evidence:** `issues/CREDIT-SYSTEM.md §7`; `apps/api/src/jobs/jobs.controller.ts`
+  exposes only generate/read/SSE routes; `libs/credits/src/reserve.ts` has refund
+  but no cancellation settlement.
+- **Impact:** a user who starts a long reel cannot reclaim 30 credits or stop the
+  pipeline without waiting for the worker; the balance looks spent for work that
+  will not be used.
+- **Fix plan:** add `POST /jobs/:jobId/cancel` behind workspace write access.
+  Settle the reservation in `libs/credits` as a cancel (terminal status
+  `CANCELLED`, one append-only `REFUND` ledger row, one `credits.refunded` event)
+  in a single transaction, guarded so it cannot cancel a captured or already
+  refunded job. Make the runner treat `CANCELLED` as a terminal state at stage
+  boundaries so a late provider cannot checkpoint or capture after cancellation.
+- **Acceptance criteria:**
+  - author/editor can cancel a job in their workspace; a stranger or `VIEWER`
+    cannot;
+  - cancelling an active job moves `available`/`reserved` back exactly once,
+    writes one `REFUND` ledger row, sets `CANCELLED`/`refunded`, and emits the
+    existing `credits.refunded` event;
+  - a second cancel is an idempotent no-op; a completed job returns
+    `409 JOB_ALREADY_TERMINAL` and is never refunded;
+  - a worker finishing a stage after cancellation writes no checkpoint and
+    captures nothing; a replayed queue event settles nothing;
+  - a concurrent cancel/capture race produces exactly one terminal settlement;
+  - OpenAPI, typed client, `FUNCTIONALITY.md`, and `CREDIT-SYSTEM.md` are updated.
+- **Effort:** ~6 hours.
+
 ### RF-14 — Schedule and verify backups (ARCH-09, DEPLOY-08)
 
 - **Status:** 🟡 PARTIAL — the docs now distinguish Neon (Railway demo) from
