@@ -23,6 +23,7 @@ generation fails.
 
 ## Production documentation
 
+- [`FUNCTIONALITY.md`](./FUNCTIONALITY.md) — what the product and platform can do today.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — components, data flow, credit rules, jobs and scaling.
 - [`SECURITY.md`](./SECURITY.md) — threat model, controls and launch blockers.
 - [`DEPLOYMENT.md`](./DEPLOYMENT.md) — build, migrate, deploy and smoke-test.
