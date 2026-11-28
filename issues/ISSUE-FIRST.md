@@ -117,18 +117,18 @@ drills. §2.8 lists the smaller documented gaps from the second audit pass.
 
 ### 2.6 Testing, config and UI (P2/P3)
 
-| ID                 | Issue                                                                 | Status   | Detail                                                      |
-| ------------------ | --------------------------------------------------------------------- | -------- | ----------------------------------------------------------- |
-| AUD-06             | Coverage gates (95% credits, 80% overall) documented but not enforced | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-08/40          | Jest leaves open handles                                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-11/26          | Direct `process.env` reads bypass validated config                    | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-12             | `brands.colors` array type vs `{}` JSONB default drift                | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-30             | Regenerated `jobId` leaves UI watching stale progress                 | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-32             | Generate idempotency key can suppress a second generation             | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-33             | Unguarded polling/upload abort sets state after unmount               | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
-| AUD-35             | Pre-deploy script shell defect                                        | ✅ FIXED | `bash -n scripts/pre-deploy-check.sh` passes                |
-| AUD-17/18/20/21/34 | SSE lifecycle, scheduled status, sign-out, 402 retry, `CANCELLED`     | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| ID                 | Issue                                                                 | Status   | Detail                                                             |
+| ------------------ | --------------------------------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| AUD-06             | Coverage gates (95% credits, 80% overall) documented but not enforced | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| AUD-08/40          | Jest leaves open handles                                              | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| AUD-11/26          | Direct `process.env` reads bypass validated config                    | 🔴 OPEN  | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| AUD-12             | `brands.colors` array type vs `{}` JSONB default drift                | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| AUD-14/27          | `JWT_REFRESH_SECRET` required but unused                              | 🔴 OPEN  | RF-16, [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md) |
+| AUD-30             | Regenerated `jobId` leaves UI watching stale progress                 | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| AUD-32             | Generate idempotency key can suppress a second generation             | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| AUD-33             | Unguarded polling/upload abort sets state after unmount               | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
+| AUD-35             | Pre-deploy script shell defect                                        | ✅ FIXED | `bash -n scripts/pre-deploy-check.sh` passes                       |
+| AUD-17/18/20/21/34 | SSE lifecycle, scheduled status, sign-out, 402 retry, `CANCELLED`     | ✅ FIXED | [MASTER_AUDIT](./../docs/engineering-audit/MASTER_AUDIT.md)        |
 
 ### 2.7 Phase-level partials
 
@@ -467,6 +467,36 @@ the card is reviewed and the phase order is respected.
 - **Acceptance criteria:** a scheduled backup completes and restores into a
   scratch database; RPO is stated in `OPERATIONS.md` and matches the manifest.
 - **Effort:** ~3 hours.
+
+### RF-16 — Remove the unused `JWT_REFRESH_SECRET` requirement (AUD-14/AUD-27)
+
+- **Problem:** `JWT_REFRESH_SECRET` is required by the API's env and auth
+  schemas, generated in CI, demanded by Compose and the Render blueprint, and
+  checked by the pre-deploy script — but no runtime code ever reads it. Refresh
+  tokens are opaque random strings stored as SHA-256 hashes in Postgres, so the
+  secret adds no protection. Operators carry a dead credential and the docs
+  imply rotating it has an effect on active sessions.
+- **Evidence:** `apps/api/src/config/env.ts:57`,
+  `apps/api/src/auth/auth.config.ts:8,20-22,59`, `auth/password.ts:131-146`
+  (`generateRefreshToken`/`hashRefreshToken` use `randomBytes` and SHA-256, not
+  a secret), `token.service.ts:1-15` (only access tokens are HMAC-signed),
+  `MASTER_AUDIT.md` AUD-14/AUD-27, `SECURITY_AUDIT.md` "OPEN (P3)".
+- **Impact:** needless required secret in every environment and deployment
+  manifest; misleading rotation guidance; security theater that hides the
+  real revocation mechanism (hashed session rows).
+- **Fix plan:** delete the key from the zod schemas and `AUTH_CONFIG_KEYS`;
+  remove it from `.env.example`, Compose, Render, CI, the smoke scripts and the
+  pre-deploy check; remove it from test fixtures; update the docs that describe
+  it. Keep refresh tokens as opaque hashed session tokens — do not introduce
+  signed refresh tokens as part of this cleanup.
+- **Acceptance criteria:**
+  - the API validates its env and boots with no `JWT_REFRESH_SECRET` present;
+  - supplying the key has no effect on config or auth behavior;
+  - no source file, manifest, script or doc requires or describes the key;
+  - refresh-token issue, reuse detection, refresh and logout tests still pass;
+  - `bash -n` passes on edited scripts and the pre-deploy check passes with the
+    key absent.
+- **Effort:** ~2 hours.
 
 ---
 
