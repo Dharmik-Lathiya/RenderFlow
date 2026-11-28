@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
-import { AppError } from '@renderflow/common';
+import { AppError, ERROR_CODES } from '@renderflow/common';
 
 import {
   ALLOWED_UPLOAD_MIME,
   MAX_UPLOAD_BYTES,
+  assertNotSelfApproval,
   assertPostApprovable,
   createBrandSchema,
   createPostSchema,
@@ -259,6 +260,27 @@ describe('assertPostApprovable', () => {
     for (const status of ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] as PostStatus[]) {
       expect(() => assertPostApprovable(status)).toThrow(AppError);
     }
+  });
+});
+
+describe('assertNotSelfApproval', () => {
+  it('refuses the author with a stable forbidden code', () => {
+    expect(() => assertNotSelfApproval('author-1', 'author-1')).toThrow(
+      expect.objectContaining({
+        code: ERROR_CODES.FORBIDDEN,
+        message: 'You cannot approve a post you created',
+      }),
+    );
+  });
+
+  it('allows a different approver', () => {
+    expect(() => assertNotSelfApproval('author-1', 'approver-2')).not.toThrow();
+  });
+
+  it('allows a legacy post whose author was never recorded', () => {
+    // Historical rows predate the created_by column. Blocking them would strand
+    // every old post; they are logged by the service instead.
+    expect(() => assertNotSelfApproval(null, 'approver-2')).not.toThrow();
   });
 });
 

@@ -133,6 +133,7 @@ describe('admin: publish replay (ARCH-08)', () => {
         hashtags: '',
         status: 'FAILED',
         scheduledAt: new Date(Date.now() - 60_000),
+        createdBy: acct.userId,
       })
       .returning({ id: posts.id });
 

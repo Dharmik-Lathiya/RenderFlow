@@ -115,6 +115,7 @@ describe('MetricsSyncProcessor', () => {
         type: 'REEL',
         caption: 'A reel',
         status: input?.publishStatus === 'SCHEDULED' ? 'APPROVED' : 'PUBLISHED',
+        createdBy: user.id,
       })
       .returning({ id: posts.id });
 

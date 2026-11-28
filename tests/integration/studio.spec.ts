@@ -1,3 +1,6 @@
+import { eq } from 'drizzle-orm';
+import { posts } from '@renderflow/db';
+
 import { TEST_PASSWORD, uniqueEmail } from './helpers/auth-fixtures';
 import { createTestApp, type TestApp } from './helpers/app-harness';
 import { fakeStorage } from './helpers/fake-storage';
@@ -469,6 +472,43 @@ describe('studio: workspaces, brands, campaigns, posts, assets', () => {
 
       const approve = await asUser(bob).post(`/api/v1/posts/${postId}/approve`).send({});
 
+      expect(approve.status).toBe(201);
+      expect(approve.body).toMatchObject({ status: 'APPROVED' });
+    });
+
+    it('refuses self-approval even when the author is an OWNER', async () => {
+      const alice = await account('alice');
+      const bob = await account('bob');
+      const brandId = await createBrand(alice);
+      const campaignId = await createCampaign(alice, brandId);
+      const postId = await createPost(alice, campaignId);
+
+      const mine = await asUser(alice).post(`/api/v1/posts/${postId}/approve`).send({});
+      expect(mine.status).toBe(403);
+      expect(mine.body.code).toBe('FORBIDDEN');
+
+      // Four-eyes is a property of this post, not of the author's role: an
+      // OWNER who wrote it still cannot approve it. A different approver can.
+      await asUser(alice)
+        .post(`/api/v1/workspaces/${alice.workspaceId}/members`)
+        .send({ userId: bob.userId, role: 'APPROVER' });
+
+      const other = await asUser(bob).post(`/api/v1/posts/${postId}/approve`).send({});
+      expect(other.status).toBe(201);
+      expect(other.body).toMatchObject({ status: 'APPROVED' });
+    });
+
+    it('approves a legacy post whose author was never recorded', async () => {
+      const alice = await account('alice');
+      const brandId = await createBrand(alice);
+      const campaignId = await createCampaign(alice, brandId);
+      const postId = await createPost(alice, campaignId);
+
+      // Rows created before the authorship migration have a null author. They
+      // must not be permanently unapprovable; the service logs the gap instead.
+      await db.update(posts).set({ createdBy: null }).where(eq(posts.id, postId));
+
+      const approve = await asUser(alice).post(`/api/v1/posts/${postId}/approve`).send({});
       expect(approve.status).toBe(201);
       expect(approve.body).toMatchObject({ status: 'APPROVED' });
     });

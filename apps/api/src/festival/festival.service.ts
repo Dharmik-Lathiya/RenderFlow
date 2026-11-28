@@ -239,6 +239,7 @@ export class FestivalService implements OnModuleInit {
           status: 'GENERATING',
           caption: null,
           hashtags: '',
+          createdBy: userId,
         })
         .returning({ id: posts.id });
 

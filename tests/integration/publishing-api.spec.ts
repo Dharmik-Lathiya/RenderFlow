@@ -152,7 +152,7 @@ describe('publishing API', () => {
   }
 
   async function makePost(
-    ids: { campaignId: string; brandId: string },
+    ids: { ownerId: string; campaignId: string; brandId: string },
     status: 'DRAFT' | 'APPROVED' = 'APPROVED',
     caption = 'Rain again.',
   ): Promise<string> {
@@ -165,6 +165,7 @@ describe('publishing API', () => {
         caption,
         hashtags: '#weather',
         status,
+        createdBy: ids.ownerId,
       })
       .returning({ id: posts.id });
 

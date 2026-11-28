@@ -11,7 +11,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { WORKSPACE_ROLES } from '@renderflow/common';
 import { ValidationFailedError } from '@renderflow/common';
 import { z } from 'zod';
@@ -258,7 +258,13 @@ export class StudioController {
   }
 
   @Post('posts/:postId/approve')
-  @ApiOperation({ summary: 'Approve a post (APPROVER+)' })
+  @ApiOperation({
+    summary: 'Approve a post (APPROVER+)',
+    description:
+      'Refused with 403 when the approver created the post. Legacy posts with no recorded author may be approved and are logged.',
+  })
+  @ApiResponse({ status: 201, description: 'The post is approved.' })
+  @ApiResponse({ status: 403, description: 'Insufficient role, or the approver created the post.' })
   approvePost(@CurrentUser() user: AuthenticatedUser, @Param('postId', uuidParam) postId: string) {
     return this.studio.approvePost(user.id, postId);
   }

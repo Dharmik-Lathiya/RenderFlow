@@ -288,8 +288,10 @@ brands(id, workspace_id, name, industry, tone, audience, colors jsonb, languages
 brand_memory(id, brand_id, kind, content, embedding jsonb)
 
 campaigns(id, brand_id, goal, status, start_date, end_date, created_by)
-posts(id, campaign_id, brand_id, type, caption, hashtags, status, approved_by, scheduled_at, version)
+posts(id, campaign_id, brand_id, type, caption, hashtags, status, created_by, approved_by, scheduled_at, version)
     -- status: DRAFT | GENERATING | READY | APPROVED | SCHEDULED | PUBLISHING | PUBLISHED | FAILED
+    -- created_by is nullable only for rows predating migration 0018; approval
+    -- refuses the author, while a legacy null author is allowed and logged.
 assets(id, post_id, type, storage_key, mime, duration_ms, width, height, meta jsonb)
 
 generation_jobs(id, user_id, post_id, kind, status, stage, credits_reserved, refunded bool,
@@ -1442,7 +1444,10 @@ Also delivered (launch-readiness work that was not in any phase):
   that, `user` scope silently keyed on the IP.
 - **Approval integrity.** Editing an approved post's caption now withdraws the
   approval; a post that is already scheduled, publishing or published refuses the
-  edit; approval is guarded on the status it was decided against.
+  edit; approval is guarded on the status it was decided against. `posts.created_by`
+  enforces four-eyes review: an author cannot approve their own post (403
+  `FORBIDDEN`). Pre-migration rows with a null author are still approvable and log
+  `approval_with_unknown_author`.
 - **`purchase()`** in `libs/credits` (ledger-first, idempotent on the provider
   reference) and a stub `POST /credits/top-up` that is disabled by default and
   refused in production. No real payment provider is wired. Its first integration

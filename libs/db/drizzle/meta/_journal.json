@@ -120,6 +120,13 @@
       "when": 1795802968423,
       "tag": "0017_nosy_madame_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795846076198,
+      "tag": "0018_brave_hercules",
+      "breakpoints": true
     }
   ]
 }

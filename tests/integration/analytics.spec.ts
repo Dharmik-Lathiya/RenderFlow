@@ -80,6 +80,19 @@ describe('analytics (Phase 9)', () => {
       app.http().delete(url).set('Authorization', `Bearer ${acct.accessToken}`),
   });
 
+  /** Adds a second person so approval is a real four-eyes action. */
+  async function addApprover(owner: Account, prefix: string): Promise<Account> {
+    const approver = await account(prefix);
+    const added = await asUser(owner)
+      .post(`/api/v1/workspaces/${owner.workspaceId}/members`)
+      .send({ userId: approver.userId, role: 'APPROVER' });
+
+    if (added.status !== 201) {
+      throw new Error(`addApprover failed: ${added.status} ${JSON.stringify(added.body)}`);
+    }
+    return approver;
+  }
+
   interface Seeded {
     brandId: string;
     campaignId: string;
@@ -277,7 +290,11 @@ describe('analytics (Phase 9)', () => {
       const acct = await account('analytics-g');
       const ids = await seed(acct);
 
-      await asUser(acct).post(`/api/v1/posts/${ids.captionId}/approve`).send({});
+      const approver = await addApprover(acct, 'analytics-approver');
+      const approval = await asUser(approver)
+        .post(`/api/v1/posts/${ids.captionId}/approve`)
+        .send({});
+      expect(approval.status).toBe(201);
 
       const first = new Date(Date.now() + 2 * 86_400_000);
       const scheduled = await asUser(acct)

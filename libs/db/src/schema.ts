@@ -1001,6 +1001,8 @@ export const posts = pgTable(
     hashtags: text('hashtags').notNull().default(''),
     status: postStatusEnum('status').notNull().default('DRAFT'),
     approvedBy: uuid('approved_by').references(() => users.id, { onDelete: 'set null' }),
+    /** Author of the post; approval by this same user is refused. Null only for legacy rows. */
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true, mode: 'date' }),
     version: integer('version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),

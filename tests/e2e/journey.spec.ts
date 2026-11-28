@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
  * The full user journey (PROJECT.md section 12, Phase 8 DoD: "the full user
@@ -32,8 +32,55 @@ async function signUp(page: Page, email: string): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 }
 
+/**
+ * Four-eyes approval needs a second person. Registration goes through the API
+ * (no second browser session yet); membership is added with the author's cookie
+ * so the API enforces the same OWNER rule the rest of the journey does.
+ */
+async function registerApprover(request: APIRequestContext, email: string): Promise<string> {
+  const response = await request.post('/api/v1/auth/register', {
+    data: { email, password: 'Correct-Horse-Battery-1', name: 'Grace Hopper' },
+  });
+  expect(response.ok()).toBeTruthy();
+
+  const body = (await response.json()) as { user?: { id?: string } };
+  const userId = body.user?.id;
+  if (typeof userId !== 'string') {
+    throw new Error('approver registration returned no user id');
+  }
+  return userId;
+}
+
+async function addApproverToWorkspace(page: Page, approverId: string): Promise<void> {
+  const cookies = await page.context().cookies();
+  const csrf = cookies.find((cookie) => cookie.name === 'rf_csrf')?.value ?? '';
+  expect(csrf).not.toBe('');
+
+  const workspaces = await page.request.get('/api/v1/workspaces');
+  expect(workspaces.ok()).toBeTruthy();
+  const list = (await workspaces.json()) as Array<{ id?: string }>;
+  const workspaceId = list.find((workspace) => typeof workspace.id === 'string')?.id;
+  if (workspaceId === undefined) {
+    throw new Error('author has no workspace');
+  }
+
+  const added = await page.request.post(`/api/v1/workspaces/${workspaceId}/members`, {
+    headers: { 'x-csrf-token': csrf },
+    data: { userId: approverId, role: 'APPROVER' },
+  });
+  expect(added.ok()).toBeTruthy();
+}
+
+async function signIn(page: Page, email: string): Promise<void> {
+  await page.goto(new URL('/login', page.url()).toString());
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill('Correct-Horse-Battery-1');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+}
+
 test.describe('the full journey', () => {
-  test('a new user reaches a scheduled post', async ({ page }) => {
+  test('a new user reaches a scheduled post', async ({ page, request }) => {
     const email = uniqueEmail();
 
     await signUp(page, email);
@@ -71,8 +118,27 @@ test.describe('the full journey', () => {
     await expect(page.getByRole('progressbar')).toBeVisible();
     await expect(page.getByText('COMPLETED')).toBeVisible({ timeout: 60_000 });
 
-    // Approval.
-    await page.getByRole('button', { name: 'Approve' }).click();
+    // Approval is a separate person's job. Add an APPROVER to the author's
+    // workspace, then sign them in and approve through the same UI.
+    const approverEmail = uniqueEmail();
+    const approverId = await registerApprover(request, approverEmail);
+    await addApproverToWorkspace(page, approverId);
+
+    const browser = page.context().browser();
+    if (browser === null) {
+      throw new Error('the journey requires a browser context');
+    }
+    const approverContext = await browser.newContext({
+      viewport: page.viewportSize() ?? undefined,
+    });
+    const approverPage = await approverContext.newPage();
+    await signIn(approverPage, approverEmail);
+    await approverPage.goto(postUrl);
+    await approverPage.getByRole('button', { name: 'Approve' }).click();
+    await expect(approverPage.getByText('APPROVED').first()).toBeVisible();
+    await approverContext.close();
+
+    await page.goto(postUrl);
     await expect(page.getByText('APPROVED').first()).toBeVisible();
 
     // Account, then scheduling.

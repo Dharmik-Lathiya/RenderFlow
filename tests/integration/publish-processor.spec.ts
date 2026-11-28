@@ -121,6 +121,7 @@ describe('PublishProcessor', () => {
         caption: 'Rain again.',
         hashtags: '#weather',
         status: 'APPROVED',
+        createdBy: user.id,
       })
       .returning({ id: posts.id });
 
@@ -496,6 +497,7 @@ describe('PublishProcessor', () => {
         caption: 'Sun again.',
         hashtags: '#weather',
         status: 'APPROVED',
+        createdBy: ids.userId,
       })
       .returning({ id: posts.id });
 

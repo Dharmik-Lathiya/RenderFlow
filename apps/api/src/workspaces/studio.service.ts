@@ -2,6 +2,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, eq, gte, isNotNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AppError, ERROR_CODES } from '@renderflow/common';
+import { createLogger } from '@renderflow/observability';
 import {
   assets,
   brands,
@@ -36,6 +37,18 @@ import { mimeMatches, SNIFF_BYTES } from './upload-signature';
  * APPROVER deliberately does not inherit EDITOR: authorship and approval are
  * separated so one person cannot rubber-stamp their own content.
  */
+
+let logger: ReturnType<typeof createLogger> | null = null;
+
+/** Wires the logger at boot. Falls back lazily so unit tests need no setup. */
+export function configureStudioLogger(instance: ReturnType<typeof createLogger>): void {
+  logger = instance;
+}
+
+function log(): ReturnType<typeof createLogger> {
+  logger ??= createLogger({ service: 'studio' });
+  return logger;
+}
 
 const HEX_COLOUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -154,6 +167,20 @@ export function assertPostApprovable(status: PostStatus): void {
   }
   if (status === 'SCHEDULED' || status === 'PUBLISHING' || status === 'PUBLISHED') {
     throw new AppError(ERROR_CODES.CONFLICT, `Cannot approve a post that is ${status}`);
+  }
+}
+
+/**
+ * Enforces four-eyes approval.
+ *
+ * `FORBIDDEN`, not `INSUFFICIENT_ROLE`: the caller has the approval capability,
+ * but this particular post is theirs. A null author is the legacy case from
+ * before authorship was recorded; refusing it would strand every pre-migration
+ * post, so it is allowed and logged instead.
+ */
+export function assertNotSelfApproval(createdBy: string | null, approverId: string): void {
+  if (createdBy !== null && createdBy === approverId) {
+    throw new AppError(ERROR_CODES.FORBIDDEN, 'You cannot approve a post you created');
   }
 }
 
@@ -447,6 +474,9 @@ export class StudioService implements OnModuleInit {
         type: input.type,
         caption: input.caption ?? null,
         hashtags: input.hashtags,
+        // Authorship is the anchor for four-eyes approval. Do not make it
+        // nullable in the API path just because the column supports legacy rows.
+        createdBy: userId,
       })
       .returning();
 
@@ -524,6 +554,7 @@ export class StudioService implements OnModuleInit {
     });
 
     assertPostApprovable(scoped.value.status);
+    assertNotSelfApproval(scoped.value.createdBy, userId);
 
     const [approved] = await this.db
       .update(posts)
@@ -535,6 +566,15 @@ export class StudioService implements OnModuleInit {
 
     if (approved === undefined) {
       throw new AppError(ERROR_CODES.CONFLICT, 'Post changed while it was being approved; retry');
+    }
+
+    if (scoped.value.createdBy === null) {
+      // Pre-migration rows have no author. They are approved so old content can
+      // still ship, but the gap is logged with stable fields for review.
+      log().warn(
+        { postId, userId, event: 'approval_with_unknown_author' },
+        'Approved a post with no recorded author (legacy row)',
+      );
     }
 
     return approved;

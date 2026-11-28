@@ -118,6 +118,7 @@ describe('publishing: no duplicate posts (Phase 7 DoD)', () => {
         caption: 'Rain again.',
         hashtags: '#weather',
         status: 'APPROVED',
+        createdBy: userId,
       })
       .returning({ id: posts.id });
 

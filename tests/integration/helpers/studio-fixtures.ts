@@ -81,6 +81,7 @@ export async function seedBrandCampaignPost(
       caption: 'Rain again.',
       hashtags: '#weather',
       status: (input.postStatus ?? 'APPROVED') as 'APPROVED',
+      createdBy: input.userId,
     })
     .returning({ id: posts.id });
 
