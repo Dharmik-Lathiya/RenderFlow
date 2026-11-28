@@ -60,6 +60,9 @@ describe('outbox relay', () => {
       expect(queueForEvent('job.created')).toBe(QUEUE_NAMES.CONTENT);
       expect(queueForEvent('job.stage_completed', { stage: 'PLAN' })).toBe(QUEUE_NAMES.CONTENT);
       expect(queueForEvent('job.stage_completed', { stage: 'SCRIPT' })).toBe(QUEUE_NAMES.CONTENT);
+      expect(queueForEvent('job.stage_completed', { stage: 'SCRIPT', nextStage: 'IMAGE' })).toBe(
+        QUEUE_NAMES.MEDIA,
+      );
       expect(queueForEvent('job.stage_completed', { stage: 'IMAGE' })).toBe(QUEUE_NAMES.MEDIA);
       expect(queueForEvent('job.stage_completed', { stage: 'VOICE' })).toBe(QUEUE_NAMES.MEDIA);
       expect(queueForEvent('job.stage_completed', { stage: 'RENDER' })).toBe(QUEUE_NAMES.MEDIA);
@@ -124,17 +127,20 @@ describe('outbox relay', () => {
   }
 
   it('publishes pending events and marks them processed', async () => {
-    const jobIds = await emit(3);
+    await emit(3);
     const publisher = new InMemoryPublisher();
 
     const outcome = await relayOnce(db, publisher);
 
     expect(outcome).toMatchObject({ published: 3, failed: 0 });
-    expect(publisher.published.map((m) => m.jobId).sort()).toEqual(
-      jobIds.map((id) => `generation-${id}`).sort(),
-    );
 
     const after = await rows();
+    // The enqueue id is the OUTBOX row id. Using the aggregate id would collapse
+    // distinct events of one job into a single queue entry; using the attempt
+    // count would create a second one in the crash window.
+    expect(publisher.published.map((m) => m.jobId).sort()).toEqual(
+      after.map((row) => `generation-${row.id}`).sort(),
+    );
     expect(after.every((row) => row.processedAt !== null)).toBe(true);
     // Attempts is stamped as the claim, so a relay that dies mid-batch does not
     // leave the rows looking untouched.
@@ -151,6 +157,108 @@ describe('outbox relay', () => {
       queue: 'content',
       payload: { eventType: 'job.created', jobId, workspaceId: WORKSPACE, kind: 'CAPTION' },
     });
+  });
+
+  it('enqueues distinct events for one job, and still dedupes a replayed row', async () => {
+    // AUD-28: keying the BullMQ job id by aggregateId collapsed job.created,
+    // stage_completed and job.completed into ONE queue entry, so downstream work
+    // was silently dropped.
+    const [jobId] = await emit(1);
+    if (jobId === undefined) {
+      throw new Error('emit(1) returned no job id');
+    }
+    const inserted = await db
+      .insert(outboxEvents)
+      .values([
+        {
+          aggregateType: 'JOB',
+          aggregateId: jobId,
+          eventType: 'job.stage_completed',
+          dedupeKey: `JOB:${jobId}:job.stage_completed:SCRIPT`,
+          payload: {
+            eventType: 'job.stage_completed',
+            jobId,
+            stage: 'SCRIPT',
+            nextStage: 'IMAGE',
+            outputRef: 'checkpoint/script.json',
+          },
+        },
+        {
+          aggregateType: 'JOB',
+          aggregateId: jobId,
+          eventType: 'job.completed',
+          dedupeKey: `JOB:${jobId}:job.completed`,
+          payload: { eventType: 'job.completed', jobId, postId: null },
+        },
+      ])
+      .returning({ id: outboxEvents.id });
+    const stageRow = inserted[0];
+    if (stageRow === undefined) {
+      throw new Error('stage event insert returned no row');
+    }
+    const publisher = new InMemoryPublisher();
+
+    await relayOnce(db, publisher);
+
+    expect(publisher.published).toHaveLength(3);
+    expect(new Set(publisher.published.map((m) => m.jobId)).size).toBe(3);
+    expect(publisher.published.find((m) => m.queue === 'media')).toMatchObject({
+      jobId: `generation-${stageRow.id}`,
+      payload: { nextStage: 'IMAGE' },
+    });
+
+    // A crash after publish but before mark-processed replays the SAME row. It
+    // must not create a second job: that is why the id is the row id and not the
+    // attempt count.
+    await db
+      .update(outboxEvents)
+      .set({ processedAt: null })
+      .where(eq(outboxEvents.id, stageRow.id));
+    await relayOnce(db, publisher);
+
+    expect(publisher.published).toHaveLength(3);
+    expect(publisher.calls).toHaveLength(4);
+  });
+
+  it('acks credits.refunded in place instead of poisoning the content queue', async () => {
+    // AUD-29: the refund already happened in libs/credits and is recorded by the
+    // outbox row. No worker accepts this payload; publishing it only creates a
+    // retry/DLQ loop for a refund that succeeded.
+    await emit(1);
+    const [refund] = await db
+      .insert(outboxEvents)
+      .values({
+        aggregateType: 'JOB',
+        aggregateId: '11111111-1111-4111-8111-111111111111',
+        eventType: 'credits.refunded',
+        dedupeKey: 'JOB:11111111-1111-4111-8111-111111111111:credits.refunded',
+        payload: {
+          eventType: 'credits.refunded',
+          userId: '22222222-2222-4222-8222-222222222222',
+          jobId: '11111111-1111-4111-8111-111111111111',
+          amount: 1,
+        },
+      })
+      .returning({ id: outboxEvents.id });
+    if (refund === undefined) {
+      throw new Error('refund event insert returned no row');
+    }
+    const publisher = new InMemoryPublisher();
+
+    const first = await relayOnce(db, publisher);
+    expect(first).toMatchObject({ published: 2, failed: 0 });
+    expect(publisher.published).toHaveLength(1);
+    expect((await rows()).find((row) => row.id === refund.id)?.processedAt).not.toBeNull();
+
+    // Replaying the same refund row three times yields three acks and no work.
+    for (let i = 0; i < 3; i += 1) {
+      await db
+        .update(outboxEvents)
+        .set({ processedAt: null })
+        .where(eq(outboxEvents.id, refund.id));
+      await relayOnce(db, publisher);
+    }
+    expect(publisher.published).toHaveLength(1);
   });
 
   it('does nothing when there is nothing pending', async () => {
@@ -239,14 +347,18 @@ describe('outbox relay', () => {
   });
 
   it('publishes in creation order', async () => {
-    const jobIds = await emit(3);
+    await emit(3);
     const publisher = new InMemoryPublisher();
 
     await relayOnce(db, publisher);
 
     // Ordering matters because downstream stages depend on ordering of events.
-    // The claim is `ORDER BY created_at`, so the sequence survives.
-    expect(publisher.published.map((m) => m.jobId)).toEqual(jobIds.map((id) => `generation-${id}`));
+    // The claim is `ORDER BY created_at`, so the sequence survives. The enqueue
+    // id is the outbox row id, not the aggregate id.
+    const after = await rows();
+    expect(publisher.published.map((m) => m.jobId)).toEqual(
+      after.map((row) => `generation-${row.id}`),
+    );
   });
 
   it('respects the batch size', async () => {
@@ -321,24 +433,28 @@ describe('outbox relay', () => {
   });
 
   it('collapses a duplicate publish on the deterministic job id', async () => {
-    const [jobId] = await emit(1);
+    await emit(1);
     const publisher = new InMemoryPublisher();
 
     // Simulates the relay crashing between publish and mark-processed: the row
     // is still pending, so the next poll republishes it. The queue sees the same
-    // jobId twice and keeps one.
+    // jobId twice and keeps one. The id is the event row id, not the aggregate
+    // (job) id, so distinct events for one job are not collapsed.
     await relayOnce(db, publisher, { maxAttempts: 1 });
     const first = (await rows())[0];
+    if (first === undefined) {
+      throw new Error('relay published no row');
+    }
     await db
       .update(outboxEvents)
       .set({ processedAt: null, attempts: 0 })
-      .where(eq(outboxEvents.id, first?.id as string));
+      .where(eq(outboxEvents.id, first.id));
 
     await relayOnce(db, publisher, { maxAttempts: 1 });
 
     expect(publisher.calls).toHaveLength(2);
     expect(publisher.published).toHaveLength(1);
-    expect(publisher.published[0]?.jobId).toBe(`generation-${jobId}`);
+    expect(publisher.published[0]?.jobId).toBe(`generation-${first.id}`);
   });
 
   it('leaves a job untouched: publishing an event runs nothing', async () => {

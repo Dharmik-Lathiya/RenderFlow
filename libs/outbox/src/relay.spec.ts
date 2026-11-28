@@ -22,7 +22,25 @@ describe('queueForEvent', () => {
 
   it('routes a content stage back to the content queue', () => {
     expect(queueForEvent('job.stage_completed', { stage: 'PLAN' })).toBe('content');
+    // No nextStage means a legacy row; falling back to the completed stage keeps
+    // old events replayable without guessing a new route.
     expect(queueForEvent('job.stage_completed', { stage: 'SCRIPT' })).toBe('content');
+  });
+
+  it('routes a completed stage to the NEXT stage queue', () => {
+    // A SCRIPT completion followed by IMAGE must reach media-worker. Routing it
+    // back to content answers HANDED_OFF and leaves the job stranded with credits
+    // reserved. Festival reels skip VOICE, so the next stage comes from the job,
+    // never from a global stage order.
+    expect(queueForEvent('job.stage_completed', { stage: 'SCRIPT', nextStage: 'IMAGE' })).toBe(
+      'media',
+    );
+    expect(queueForEvent('job.stage_completed', { stage: 'SCRIPT', nextStage: 'VOICE' })).toBe(
+      'media',
+    );
+    expect(queueForEvent('job.stage_completed', { stage: 'RENDER', nextStage: 'DONE' })).toBe(
+      'content',
+    );
   });
 
   it('routes a media stage to the media queue', () => {

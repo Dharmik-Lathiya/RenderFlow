@@ -542,9 +542,9 @@ async function checkpointStages(db: Database, jobId: string): Promise<Set<JobSta
  *  - `job.stage_completed` is what routes the job to the worker owning the NEXT
  *    stage. Without it the job stops here, halfway, with credits reserved and
  *    nothing left to finish it.
- *  - The `aggregateId` is the job id, so the relay's deterministic job id
- *    (`generation-<jobId>`) collapses the repeated events a retry produces into a
- *    single enqueue.
+ *  - The `aggregateId` is the job id. The relay builds its deterministic enqueue
+ *    id from the outbox row id, so repeated delivery of THIS event dedupes while
+ *    the five distinct stages of one job still produce five jobs.
  */
 async function recordStage(
   db: Database,
@@ -579,6 +579,10 @@ async function recordStage(
         eventType: 'job.stage_completed',
         jobId: input.jobId,
         stage: input.stage,
+        // The relay routes on this. Computing it here from the job's OWN stage
+        // sequence is what makes festival reels (which skip VOICE) hand off
+        // correctly; a global next-stage table would send them to VOICE.
+        nextStage: next,
         outputRef: input.outputRef,
       },
     });

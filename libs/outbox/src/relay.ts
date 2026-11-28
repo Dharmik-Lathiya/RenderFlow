@@ -1,5 +1,11 @@
 import { eq, inArray, sql } from 'drizzle-orm';
-import { QUEUE_NAMES, queueForJobStage, type QueueName } from '@renderflow/common';
+import {
+  NO_QUEUE_EVENTS,
+  QUEUE_NAMES,
+  queueForJobStage,
+  type DomainEventType,
+  type QueueName,
+} from '@renderflow/common';
 import { outboxEvents, type Database, type DbTransaction } from '@renderflow/db';
 import { deterministicJobId } from '@renderflow/queue';
 
@@ -101,7 +107,11 @@ export function queueForEvent(eventType: string, payload?: Record<string, unknow
     case 'job.created':
       return QUEUE_NAMES.CONTENT;
     case 'job.stage_completed': {
-      const stage = typeof payload?.stage === 'string' ? payload.stage : undefined;
+      // A completed SCRIPT must be routed to the NEXT stage's queue, not back to
+      // content (which answers HANDED_OFF and would leave IMAGE unqueued). Old
+      // rows have no nextStage; falling back to `stage` keeps them replayable.
+      const raw = payload?.nextStage ?? payload?.stage;
+      const stage = typeof raw === 'string' ? raw : undefined;
       return (stage === undefined ? null : queueForJobStage(stage)) ?? QUEUE_NAMES.CONTENT;
     }
     case 'post.scheduled':
@@ -180,10 +190,12 @@ interface OutboxRow {
  * AGENTS.md forbids outright.
  *
  * So the duplicate is real, and the design leans on the deterministic job id
- * instead: `generation-<aggregateId>` is the same for both publishes, and BullMQ
- * drops the second add. Exactly-once *enqueue* comes from the id, not from the
- * lock. `InMemoryPublisher` therefore dedupes on jobId too, so a test measures
- * the behaviour production actually has.
+ * instead: `generation-<eventId>` is the same for both publishes of the SAME row
+ * and different for distinct events on one aggregate. BullMQ drops the second
+ * add. Exactly-once *enqueue* comes from the id, not from the lock. Using the
+ * aggregate id collapsed every event of a job into one queue entry; using the
+ * attempt count would create a second entry in the crash window. `InMemoryPublisher`
+ * dedupes on jobId too, so a test measures the behaviour production actually has.
  *
  * Returns rather than looping, so a caller decides the cadence - and a test can
  * drive it one tick at a time.
@@ -248,14 +260,28 @@ export async function relayOnce(
 
   for (const event of claimed) {
     try {
+      if (NO_QUEUE_EVENTS.has(event.eventType as DomainEventType)) {
+        // The work is already done and idempotent (see domain-events.ts). There
+        // is no consumer that accepts this payload, so publishing it only turns
+        // every duplicate delivery into a poison message. Ack in place instead.
+        await db
+          .update(outboxEvents)
+          .set({ processedAt: new Date(now()) })
+          .where(eq(outboxEvents.id, event.id));
+        published += 1;
+        continue;
+      }
+
       const delayMs = delayForEvent(event.eventType, event.payload, now());
 
       await publisher.publish({
         queue: queueForEvent(event.eventType, event.payload),
         // Deterministic, so republishing after a crash between publish and
         // mark-processed cannot enqueue the same work twice. The helper uses a
-        // hyphen because BullMQ rejects a custom id containing a colon.
-        jobId: deterministicJobId('generation', event.aggregateId),
+        // hyphen because BullMQ rejects a custom id containing a colon. The
+        // OUTBOX ROW id, not the aggregate: distinct events for one job must
+        // produce distinct jobs, but a replayed row must still dedupe.
+        jobId: deterministicJobId('generation', event.id),
         payload: event.payload,
         ...(delayMs === undefined ? {} : { delayMs }),
       });

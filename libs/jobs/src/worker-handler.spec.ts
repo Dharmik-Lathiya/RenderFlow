@@ -112,4 +112,18 @@ describe('parseGenerationJob', () => {
     expect(() => parseGenerationJob(null)).toThrow();
     expect(() => parseGenerationJob('job.created')).toThrow();
   });
+
+  it('accepts a stage-completed hand-off from the relay', () => {
+    // The relay republishes job.stage_completed onto the media queue. Rejecting
+    // it here put every hand-off into the DLQ while the credits stayed reserved.
+    expect(
+      parseGenerationJob({
+        eventType: 'job.stage_completed',
+        jobId: event.jobId,
+        stage: 'SCRIPT',
+        nextStage: 'IMAGE',
+        outputRef: 'checkpoint/script.json',
+      }),
+    ).toMatchObject({ jobId: event.jobId });
+  });
 });

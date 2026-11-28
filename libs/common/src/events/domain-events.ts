@@ -51,8 +51,15 @@ export const jobCreatedEventSchema = z.object({
 
 export const jobStageCompletedEventSchema = z.object({
   eventType: z.literal('job.stage_completed'),
-  jobId: idSchema,
+  /** The stage that JUST finished. Never repurpose this to mean "next". */
   stage: z.enum([...JOB_STAGES]),
+  /**
+   * The stage to run next, from the job's OWN stage machine (festival reels skip
+   * VOICE). Optional only so rows written before the field existed still parse;
+   * the relay falls back to `stage` for them.
+   */
+  nextStage: z.enum([...JOB_STAGES]).optional(),
+  jobId: idSchema,
   /** Storage key of the stage artefact; also recorded in job_checkpoints. */
   outputRef: z.string().min(1),
 });
@@ -150,6 +157,17 @@ export const domainEventSchema = z.discriminatedUnion('eventType', [
 ]);
 
 export type DomainEvent = z.infer<typeof domainEventSchema>;
+
+/**
+ * Events that are durable facts with no queue consumer.
+ *
+ * `credits.refunded` is the outbox record of a refund that already happened in
+ * `libs/credits`. Routing it to the generation worker makes every replay fail
+ * zod validation and poison the queue, so the relay acks it in place instead.
+ */
+export const NO_QUEUE_EVENTS: ReadonlySet<DomainEventType> = new Set<DomainEventType>([
+  'credits.refunded',
+]);
 
 /** Row shape of `outbox_events` as it leaves the database. */
 export const outboxEnvelopeSchema = z.object({

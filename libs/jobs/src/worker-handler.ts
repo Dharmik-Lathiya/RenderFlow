@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 
-import { jobCreatedEventSchema } from '@renderflow/common';
+import { jobCreatedEventSchema, jobStageCompletedEventSchema } from '@renderflow/common';
 import { ProviderError } from '@renderflow/ai';
 import { generationJobs } from '@renderflow/db';
 
@@ -76,7 +76,10 @@ export function isPermanent(error: unknown): boolean {
  * fails here must not turn into a database lookup for `undefined`.
  */
 export function parseGenerationJob(data: unknown): { jobId: string } {
-  return jobCreatedEventSchema.parse(data);
+  // Both events are valid work for this processor. A stage-completed event is
+  // republished onto content/media when it hands off; the job row is the source
+  // of truth for what to run next, so only the id is needed here.
+  return jobCreatedEventSchema.or(jobStageCompletedEventSchema).parse(data);
 }
 
 export async function handleGenerationJob(
