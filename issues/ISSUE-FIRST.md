@@ -36,8 +36,8 @@ and evidence that needs credentials or an external environment**: Redis outage
 posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
-2026-11-28; RF-18 (SSE lifecycle) is closed and RF-19 (credit balances) is the
-remaining High-priority item.
+2026-11-28; RF-18 (SSE lifecycle) and RF-19 (credit balances) are closed, so all
+three High-priority live defects are fixed locally.
 
 ---
 
@@ -209,7 +209,7 @@ before the Medium/Low rows.
 | -------- | ------------------------------------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------- |
 | LIVE-001 | SSE timeout emits terminal `done`; web stops watching an unfinished job              | P1       | ✅ FIXED | RF-18; `stream-end` is non-terminal in the web watcher         |
 | LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | ✅ FIXED | RF-18; `close`/`destroyed` stop the tick loop                  |
-| LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | 🔴 OPEN  | `shell.tsx:59-64`, `dashboard.tsx:34`, `providers.tsx:105-111` |
+| LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | ✅ FIXED | RF-19; both wallet queries refresh at generation boundaries    |
 | LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | 🔴 OPEN  | `post-editor.tsx:49-53,402-414`                                |
 | LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | 🔴 OPEN  | `calendar.tsx:49-88`                                           |
 | LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | 🔴 OPEN  | `admin-console.tsx:45-68`, `PROJECT.md:1360`                   |
@@ -622,6 +622,14 @@ the card is reviewed and the phase order is respected.
   - the existing reserve/capture/refund ledger tests stay green;
   - no extra client-side price or credit calculation is introduced.
 - **Effort:** ~2 hours.
+- **Resolution:** `useJobProgress` now invalidates `['me']` and `['credits']`
+  when it starts watching a non-null job id (generation accepted, credits
+  reserved) and again whenever it absorbs a terminal checkpoint or `done` frame
+  (worker captured/refunded). No credit-writing code was touched and no client
+  price or balance arithmetic was added. Coverage: hook spy tests for start,
+  terminal and nonterminal cases, plus a component test with sequential
+  `/auth/me` responses proving the shell moves 50/0 → 20/30 → 20/0 without a
+  reload.
 
 ---
 
@@ -633,8 +641,7 @@ the next issue.
 1. **Done locally:** RF-02–RF-07 (P1 correctness), RF-12–RF-17, RF-13
    (deployment config), and the other rows marked ✅ FIXED in §2. Keep their
    regression tests green.
-2. **RF-19** — stale credit balances after reserve/settlement; RF-18 (SSE
-   lifecycle) is closed.
+2. **RF-18 and RF-19** — closed locally (SSE lifecycle and credit balances).
 3. **RF-01** — restore the live API origin once the Vercel/Render host is set.
 4. **RF-09, RF-14** — finish the proxy allow-list and Redis outage posture, and
    schedule a real backup; both need deployment-environment access.
@@ -674,6 +681,7 @@ green tests.
 | AUD-14/AUD-27                     | Unused refresh-secret requirement removed from config and deployments          |
 | AUD-08/AUD-40                     | Jest handles traced to a test timer and two DB pools; teardown now closes them |
 | LIVE-001/LIVE-002                 | SSE timeout is non-terminal and disconnect stops server polling                |
+| LIVE-003                          | Wallet balances refresh at reserve and settlement without a reload             |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |

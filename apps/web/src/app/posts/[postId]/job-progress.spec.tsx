@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 
 import type { Job } from '@renderflow/api-client';
 
@@ -147,6 +149,7 @@ describe('useJobProgress lifecycle', () => {
   const originalEventSource = globalThis.EventSource;
   const originalFetch = globalThis.fetch;
   let fetchMock: jest.Mock;
+  let queryClient: QueryClient;
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -154,19 +157,30 @@ describe('useJobProgress lifecycle', () => {
     globalThis.EventSource = StubEventSource as unknown as typeof EventSource;
     fetchMock = jest.fn(() => Promise.resolve(stubResponse(200, job())));
     globalThis.fetch = fetchMock;
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0, staleTime: 0 },
+        mutations: { retry: false },
+      },
+    });
   });
 
   afterEach(() => {
     jest.useRealTimers();
     globalThis.EventSource = originalEventSource;
     globalThis.fetch = originalFetch;
+    queryClient.clear();
   });
+
+  const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
 
   async function startFallbackPoll(): Promise<{
     source: StubEventSource;
     unmount: () => void;
   }> {
-    const hook = renderHook(() => useJobProgress('j1'));
+    const hook = renderHook(() => useJobProgress('j1'), { wrapper });
     const source = onlySource();
     act(() => {
       source.emit('error');
@@ -179,8 +193,45 @@ describe('useJobProgress lifecycle', () => {
     return { source, unmount: hook.unmount };
   }
 
+  it('refreshes both wallet queries when a reserved job starts being watched', () => {
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const hook = renderHook(() => useJobProgress('j1'), { wrapper });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['credits'] });
+    hook.unmount();
+  });
+
+  it('refreshes both wallet queries when the job settles', () => {
+    const hook = renderHook(() => useJobProgress('j1'), { wrapper });
+    const source = onlySource();
+    // Spy after mount so the reserve-time refresh is not part of this assertion.
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    act(() => {
+      source.emit('progress', JSON.stringify(job({ status: 'COMPLETED' })));
+    });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['credits'] });
+    hook.unmount();
+  });
+
+  it('does not refresh balances for a nonterminal checkpoint', () => {
+    const hook = renderHook(() => useJobProgress('j1'), { wrapper });
+    const source = onlySource();
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    act(() => {
+      source.emit('progress', JSON.stringify(job({ status: 'PROCESSING' })));
+    });
+
+    expect(invalidate).not.toHaveBeenCalled();
+    hook.unmount();
+  });
+
   it('stops the fallback poll when a terminal checkpoint arrives', async () => {
-    const { result } = renderHook(() => useJobProgress('j1'));
+    const { result } = renderHook(() => useJobProgress('j1'), { wrapper });
     const source = onlySource();
     act(() => {
       source.emit('error');
@@ -235,7 +286,7 @@ describe('useJobProgress lifecycle', () => {
   });
 
   it('starts polling on a timeout even when no earlier error started it', async () => {
-    const hook = renderHook(() => useJobProgress('j1'));
+    const hook = renderHook(() => useJobProgress('j1'), { wrapper });
     const source = onlySource();
 
     act(() => {
@@ -278,7 +329,7 @@ describe('useJobProgress lifecycle', () => {
   });
 
   it('ignores an unparseable progress frame instead of casting it into job state', () => {
-    const { result } = renderHook(() => useJobProgress('j1'));
+    const { result } = renderHook(() => useJobProgress('j1'), { wrapper });
 
     act(() => {
       onlySource().emit('progress', JSON.stringify({ not: 'a job' }));
@@ -290,6 +341,7 @@ describe('useJobProgress lifecycle', () => {
   it('drops the old checkpoints when regeneration returns a new job id', () => {
     const { result, rerender } = renderHook(({ id }) => useJobProgress(id), {
       initialProps: { id: 'j1' },
+      wrapper,
     });
 
     act(() => {

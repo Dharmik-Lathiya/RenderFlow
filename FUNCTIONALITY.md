@@ -79,7 +79,9 @@ PLAN → SCRIPT → IMAGE → VOICE → RENDER
 - The browser can regenerate a scene and upload real assets into the asset
   library.
 - Credits are reserved before work starts. Success captures the reservation;
-  exhaustion of retries or a permanent failure refunds it.
+  exhaustion of retries or a permanent failure refunds it. The browser refreshes
+  both wallet queries when a generation starts and again when the job settles,
+  so the sidebar balance and reserved figure stay current without a reload.
 - A workspace editor can cancel a pending or processing job with
   `POST /jobs/:id/cancel`. Cancellation returns the reservation exactly once,
   marks the job `CANCELLED`, and stops a worker at its next stage boundary so

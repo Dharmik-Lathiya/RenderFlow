@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import { jobSchema, type Job } from '@renderflow/api-client';
@@ -69,6 +70,16 @@ function eventPayload(event: Event): unknown {
   }
 }
 
+/**
+ * Reservation happens before the job starts and capture/refund happens inside
+ * the worker. The shell and the festival studio read two different queries for
+ * the same wallet, so both must be refreshed at every boundary.
+ */
+function refreshBalances(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: ['me'] });
+  void client.invalidateQueries({ queryKey: ['credits'] });
+}
+
 function stagesForJob(job: Job | null): readonly string[] {
   return job === null ? STAGES : (STAGES_BY_KIND[job.kind] ?? STAGES);
 }
@@ -82,6 +93,7 @@ export interface JobProgress {
 }
 
 export function useJobProgress(jobId: string | null): JobProgress {
+  const queryClient = useQueryClient();
   const [job, setJob] = useState<Job | null>(null);
   const [connecting, setConnecting] = useState(false);
 
@@ -90,6 +102,14 @@ export function useJobProgress(jobId: string | null): JobProgress {
    * subscribes, or every checkpoint would tear down and rebuild the stream.
    */
   const seen = useRef(new Set<string>());
+
+  // A non-null id means the API has already reserved credits. Refresh once now
+  // so the sidebar/estimate cannot keep showing the pre-reservation balance.
+  useEffect(() => {
+    if (jobId !== null) {
+      refreshBalances(queryClient);
+    }
+  }, [jobId, queryClient]);
 
   useEffect(() => {
     if (jobId === null) {
@@ -143,6 +163,7 @@ export function useJobProgress(jobId: string | null): JobProgress {
       // page's life, even after the `done` event closed the stream.
       if (TERMINAL_STATUSES.has(next.status)) {
         stopAll();
+        refreshBalances(queryClient);
       }
     };
 
@@ -222,6 +243,7 @@ export function useJobProgress(jobId: string | null): JobProgress {
           stopAll();
           if (!cancelled) {
             setConnecting(false);
+            refreshBalances(queryClient);
           }
           return;
         }
@@ -243,7 +265,7 @@ export function useJobProgress(jobId: string | null): JobProgress {
       cancelled = true;
       stopAll();
     };
-  }, [jobId]);
+  }, [jobId, queryClient]);
 
   const completed = job?.completedStages ?? [];
 
