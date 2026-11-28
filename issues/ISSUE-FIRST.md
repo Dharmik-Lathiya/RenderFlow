@@ -36,8 +36,9 @@ and evidence that needs credentials or an external environment**: Redis outage
 posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
-2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances) and RF-20 (publish
-status) are closed. All three High-priority defects and one P2 are fixed locally.
+2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances), RF-20 (publish
+status) and RF-21 (calendar chips) are closed. All High-priority defects and two
+P2 items are fixed locally.
 
 ---
 
@@ -211,7 +212,7 @@ before the Medium/Low rows.
 | LIVE-002 | Abandoned SSE clients keep polling Postgres until the 120s deadline                  | P1       | ✅ FIXED | RF-18; `close`/`destroyed` stop the tick loop                  |
 | LIVE-003 | Wallet available/reserved balance is stale after reserve and settlement              | P1       | ✅ FIXED | RF-19; both wallet queries refresh at generation boundaries    |
 | LIVE-004 | Post editor publish status is one-shot and never shows worker transitions            | P2       | ✅ FIXED | RF-20; conditional `refetchInterval` on `publishes`            |
-| LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | 🔴 OPEN  | `calendar.tsx:49-88`                                           |
+| LIVE-005 | Calendar scheduled-post chips do not refresh while the page is open                  | P2       | ✅ FIXED | RF-21; shared conditional poll on `scheduled`                  |
 | LIVE-006 | Admin DLQ/outbox console has no refresh despite the live-dashboard DoD               | P2       | 🔴 OPEN  | `admin-console.tsx:45-68`, `PROJECT.md:1360`                   |
 | LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | 🔴 OPEN  | `analytics-overview.tsx:39-43`, `campaign-analytics.tsx:21-24` |
 | LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | 🔴 OPEN  | `dashboard.tsx:34-87`                                          |
@@ -662,6 +663,36 @@ the card is reviewed and the phase order is respected.
   `QUEUED → PUBLISHED` without interaction, proves polling stops after
   settlement, and proves the slower cadence for a future scheduled job.
 
+### RF-21 — Refresh calendar chips while posts are due (LIVE-005)
+
+- **Problem:** the calendar's workspace-post query runs once per month view. A
+  chip shows `SCHEDULED` forever because only drag/cancel mutations refetch;
+  the publisher promotes the post to `PUBLISHED`/`FAILED` without the page
+  noticing.
+- **Evidence:** `apps/web/src/app/calendar/calendar.tsx:49-59` declares the
+  one-shot query, `:61-90` refetches only after mutations, and `:277-282` renders
+  the status in the chip. The same read-side gap was fixed for publish badges in
+  RF-20, so the cadence policy should be shared, not copied.
+- **Impact:** an open calendar is wrong about whether content went live — the
+  view people leave open all day is the one that hides publish failures.
+- **Fix plan:** extract the RF-20 conditional poll into
+  `apps/web/src/lib/live-status.ts` (fast while a worker owns a row, slow while
+  it is merely due, off when all rows are terminal) and apply it to
+  `scheduled` with post status sets. Keep month-window scoping and all mutation
+  refetches; read-side refresh only.
+- **Acceptance criteria:**
+  - a fake-timer component test proves a chip moves `SCHEDULED → PUBLISHED`
+    without interaction and that polling stops once all posts are terminal;
+  - the existing calendar interaction tests stay green with real timers;
+  - the RF-20 publish-history tests stay green after the helper extraction.
+- **Effort:** ~1.5 hours.
+- **Resolution:** extracted `pollWhileChanging()` into
+  `apps/web/src/lib/live-status.ts` with the 5s/30s cadence, reused it in the
+  post editor, and applied it to the calendar's month-scoped `scheduled` query
+  with post status sets. Mutation refetches and month scoping are unchanged.
+  Coverage: pure helper cases plus a fake-timer calendar test proving
+  `SCHEDULED → PUBLISHED` and that polling stops after settlement.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -681,9 +712,9 @@ the next issue.
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
 6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-7. Remaining P2/P3 items, starting with LIVE-005–LIVE-011, §2.6 and §2.8, the
+7. Remaining P2/P3 items, starting with LIVE-006–LIVE-011, §2.6 and §2.8, the
    documentation contradictions from §2.8.1, and the Phase 10 polish items.
-   LIVE-004 is closed locally (RF-20).
+   LIVE-004 and LIVE-005 are closed locally (RF-20/RF-21).
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
@@ -715,6 +746,7 @@ green tests.
 | LIVE-001/LIVE-002                 | SSE timeout is non-terminal and disconnect stops server polling                |
 | LIVE-003                          | Wallet balances refresh at reserve and settlement without a reload             |
 | LIVE-004                          | Publish badges follow worker transitions and polling stops when settled        |
+| LIVE-005                          | Calendar chips follow publish transitions; polling stops on settlement         |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |

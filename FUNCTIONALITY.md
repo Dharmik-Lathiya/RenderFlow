@@ -116,7 +116,8 @@ reel.
   polls publish status while a job can still change and stops once it settles,
   so worker transitions appear without a reload.
 - Platform formatting is applied at schedule time, so the approved text is what
-  gets published.
+  gets published. The editor's publish history and the calendar chips refresh
+  while a worker can still change a row, then stop once it settles.
 - Publishing checks a stored `external_post_id`, the platform adapter's
   external-post lookup, and a deterministic idempotency key before retrying.
 - Publisher lease and terminal-status writes are guarded by worker identity; a

@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { pollWhileChanging } from '../../lib/live-status';
 import { useApi } from '../../lib/providers';
 import type { ScheduledPost } from '@renderflow/api-client';
 import { Icon } from '../../components/icons';
@@ -17,6 +18,9 @@ import {
   Spinner,
 } from '../../components/ui';
 import styles from '../../components/ui.module.css';
+
+const TERMINAL_POST_STATUSES = new Set(['PUBLISHED', 'FAILED']);
+const ACTIVE_POST_STATUSES = new Set(['PUBLISHING', 'GENERATING']);
 
 /**
  * The content calendar (PROJECT.md Phase 8 gap, Phase 9).
@@ -54,6 +58,8 @@ export function Calendar() {
         to: grid.to.toISOString(),
       }),
     enabled: workspaceId !== undefined,
+    refetchInterval: (query) =>
+      pollWhileChanging(query.state.data, TERMINAL_POST_STATUSES, ACTIVE_POST_STATUSES),
   });
 
   const reschedule = useMutation({

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 
 import { Calendar } from './calendar';
 import { renderWithProviders, stubApi } from '../../test/harness';
@@ -38,6 +38,49 @@ const SCHEDULED = [
 const WORKSPACES = [{ id: 'w1', name: 'Acme', ownerId: 'u1', role: 'OWNER' }];
 
 describe('Calendar', () => {
+  it('follows a publish transition and stops polling once the post settles', async () => {
+    jest.useFakeTimers();
+    try {
+      let listCalls = 0;
+      const { client } = stubApi({
+        'GET /workspaces': { body: WORKSPACES },
+        'GET /posts': () => {
+          listCalls += 1;
+          return {
+            body: [
+              {
+                ...SCHEDULED[0],
+                status: listCalls === 1 ? 'SCHEDULED' : 'PUBLISHED',
+              },
+            ],
+          };
+        },
+      });
+
+      renderWithProviders(<Calendar />, client);
+
+      expect(
+        await screen.findByText('REEL · SCHEDULED', {}, { timeout: 5_000 }),
+      ).toBeInTheDocument();
+
+      // A due (nonterminal) post is polled at the slower cadence. The worker's
+      // transition must reach the chip without a mutation or a reload.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+      expect(await screen.findByText('REEL · PUBLISHED')).toBeInTheDocument();
+
+      const settledCalls = listCalls;
+      expect(settledCalls).toBeGreaterThan(1);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+      expect(listCalls).toBe(settledCalls);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('shows each scheduled post on its day with its time and brand', async () => {
     const { client } = stubApi({
       'GET /workspaces': { body: WORKSPACES },
