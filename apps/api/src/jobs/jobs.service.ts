@@ -151,8 +151,15 @@ export class JobsService implements OnModuleInit {
     return this.view(jobId, userId);
   }
 
-  /** True once the job will not change again, so SSE can close. */
-  async isSettled(jobId: string): Promise<boolean> {
+  /**
+   * True once the job will not change again, so SSE can close.
+   *
+   * The helper is authoritative about tenancy: callers must not have to remember
+   * that `progress()` already checked access. Without this check an SSE stream
+   * could keep polling a stranger's settled job just because it knew the id.
+   */
+  async isSettled(userId: string, jobId: string): Promise<boolean> {
+    await this.assertCanSee(userId, jobId);
     const rows = await this.db
       .select({ status: generationJobs.status })
       .from(generationJobs)

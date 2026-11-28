@@ -97,6 +97,7 @@ export const envSchema = z.object({
   RATE_LIMIT_LOGIN_ACCOUNT: rateLimitSpecSchema.default('30/1h'),
   RATE_LIMIT_REGISTER_IP: rateLimitSpecSchema.default('5/1h'),
   RATE_LIMIT_REFRESH_IP: rateLimitSpecSchema.default('60/15m'),
+  RATE_LIMIT_LOGOUT_IP: rateLimitSpecSchema.default('60/15m'),
   // Authenticated, cost-incurring routes. Enforced after authentication so the
   // key is the user, not the address their office shares.
   RATE_LIMIT_GENERATE_USER: rateLimitSpecSchema.default('30/1h'),
@@ -107,6 +108,7 @@ export const envSchema = z.object({
   RATE_LIMIT_FORGOT_PASSWORD_IP: rateLimitSpecSchema.default('5/1h'),
   RATE_LIMIT_RESET_PASSWORD_IP: rateLimitSpecSchema.default('10/1h'),
   RATE_LIMIT_VERIFY_EMAIL_IP: rateLimitSpecSchema.default('20/1h'),
+  RATE_LIMIT_TOPUP_USER: rateLimitSpecSchema.default('10/1h'),
 
   // --- transactional email ---
   /**

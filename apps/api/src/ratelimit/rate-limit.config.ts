@@ -25,6 +25,11 @@ export const RATE_LIMIT_RULES = {
   /** Per client IP. Cheap, but bounded so it cannot be used to exhaust the pool. */
   REFRESH_IP: 'REFRESH_IP',
   /**
+   * Per client IP. Logout is public and writes a revocation, so an unauthenticated
+   * caller can otherwise use it to churn the sessions table for free.
+   */
+  LOGOUT_IP: 'LOGOUT_IP',
+  /**
    * Per user. Every generation reserves credits and then spends real provider
    * money, so this is the limit that bounds a runaway script or a retry loop.
    * Applied AFTER authentication, where the user id exists.
@@ -78,6 +83,7 @@ const DEFAULT_SPECS = {
   LOGIN_ACCOUNT: '30/1h',
   REGISTER_IP: '5/1h',
   REFRESH_IP: '60/15m',
+  LOGOUT_IP: '60/15m',
   // Generous on purpose: these bound runaway automation, not ordinary use. A
   // person producing a week of content does a handful an hour; a script does
   // hundreds. Tightening them into a productivity limit would be the wrong tool.

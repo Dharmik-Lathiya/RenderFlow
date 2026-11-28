@@ -119,7 +119,7 @@ export class JobsController {
           send('progress', view);
         }
 
-        if (await this.jobs.isSettled(jobId)) {
+        if (await this.jobs.isSettled(user.id, jobId)) {
           send('done', { status: view.status });
           response.end();
           return;

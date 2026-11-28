@@ -117,6 +117,7 @@ export class AuthController {
   /** POST /api/v1/auth/logout - revokes the session and clears cookies. */
   @Post('logout')
   @Public()
+  @RateLimit({ name: RATE_LIMIT_RULES.LOGOUT_IP, scope: 'ip' })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Revoke the presented session' })
   async logout(

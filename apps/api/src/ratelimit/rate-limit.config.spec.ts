@@ -92,6 +92,8 @@ describe('loadRateLimitConfig', () => {
     expect(config.policies.LOGIN_ACCOUNT).toEqual({ limit: 30, windowMs: 3_600_000 });
     expect(config.policies.REGISTER_IP).toEqual({ limit: 5, windowMs: 3_600_000 });
     expect(config.policies.REFRESH_IP).toEqual({ limit: 60, windowMs: 900_000 });
+    expect(config.policies.LOGOUT_IP).toEqual({ limit: 60, windowMs: 900_000 });
+    expect(config.policies.TOPUP_USER).toEqual({ limit: 10, windowMs: 3_600_000 });
   });
 
   it('overrides from configuration', () => {

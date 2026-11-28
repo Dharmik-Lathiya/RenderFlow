@@ -391,6 +391,42 @@ describe('rate limiting (PROJECT.md section 15)', () => {
     });
   });
 
+  describe('logout', () => {
+    it('throttles the public revocation route by IP', async () => {
+      // AUD-10: logout is deliberately public so a browser can clear a stale
+      // session, but it still writes a revocation row. Without a limit that is
+      // a cheap, unauthenticated database-write amplifier.
+      const app = await appWithLimits({
+        RATE_LIMIT_LOGOUT_IP: '2/15m',
+        RATE_LIMIT_LOGIN_IP: '1000/15m',
+      });
+      try {
+        const session = await app
+          .http()
+          .post('/api/v1/auth/register')
+          .send({ email: uniqueEmail('rl-logout'), password: UNIQUE_PASSWORD, name: 'LO' });
+
+        const cookies = sessionCookies(session);
+        const csrf = csrfOf(session);
+        const statuses: number[] = [];
+        let last: { status: number; body: { details?: unknown } } | undefined;
+        for (let i = 0; i < 3; i += 1) {
+          last = await app
+            .http()
+            .post('/api/v1/auth/logout')
+            .set('Cookie', cookies)
+            .set('x-csrf-token', csrf);
+          statuses.push(last.status);
+        }
+
+        expect(statuses).toEqual([204, 204, 429]);
+        expect(last?.body.details).toMatchObject({ rule: 'LOGOUT_IP', limit: 2 });
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
   describe('unlimited routes', () => {
     it('does not limit an authenticated read such as GET /credits', async () => {
       // The guard is opt-in per route. Locking a user out of their own balance
