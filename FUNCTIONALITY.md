@@ -61,7 +61,8 @@ transactional outbox, and Redis/BullMQ.
 5. Create posts and generate assets from the campaign screen.
 6. Watch generation progress over SSE (`GET /jobs/:id/events`) while the worker
    writes durable checkpoints. If the stream drops, a short poll covers the gap
-   and stops again when the stream reconnects.
+   and stops again when the stream reconnects. A server-side stream failure
+   shows a generic retry alert without exposing internal error details.
 7. Review and approve ready posts. A post cannot be approved by its author;
    another person with approval rights must do it.
 8. Connect an account and schedule the approved post.

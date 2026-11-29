@@ -988,7 +988,8 @@ LOCKED` stops two relays grabbing the same row _while both are inside the claim
   the browser treats the latter as a reconnect/poll signal, never completion.
   A `close` event stops the server's poll loop immediately after a disconnect;
   on the client, an `open` event or a valid `progress` frame stops the fallback
-  poll until the next drop.
+  poll until the next drop. A server `error({ message })` frame is acknowledged
+  with a generic retry alert; the raw message is never shown to the user.
 - **Relay tuning is configuration** (`OUTBOX_BATCH_SIZE`,
   `OUTBOX_POLL_INTERVAL_MS`, `OUTBOX_MAX_ATTEMPTS` on `QueueConfig`), not literals
   in the loop, per `AGENTS.md` §12.

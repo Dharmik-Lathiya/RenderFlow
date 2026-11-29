@@ -57,6 +57,14 @@ const TERMINAL_STATUSES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
  */
 const donePayloadSchema = z.object({ status: z.string() });
 const streamEndPayloadSchema = z.object({ reason: z.string() });
+const streamErrorPayloadSchema = z.object({ message: z.string() });
+
+/**
+ * The server's `message` is an internal error string and may contain database
+ * or provider details. The browser acknowledges the frame with a safe notice
+ * instead of echoing it.
+ */
+export const STREAM_ERROR_NOTICE = 'Live progress is retrying after a server error.';
 
 function eventPayload(event: Event): unknown {
   const raw = (event as MessageEvent<string>).data;
@@ -90,12 +98,15 @@ export interface JobProgress {
   completed: string[];
   /** True while the stream or the poll is waiting on the first byte. */
   connecting: boolean;
+  /** Generic notice after a server `error` frame; cleared on recovery. */
+  streamError: string | null;
 }
 
 export function useJobProgress(jobId: string | null): JobProgress {
   const queryClient = useQueryClient();
   const [job, setJob] = useState<Job | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
 
   /**
    * Kept in a ref, not state: changing it must NOT re-run the effect that
@@ -114,6 +125,7 @@ export function useJobProgress(jobId: string | null): JobProgress {
   useEffect(() => {
     if (jobId === null) {
       setJob(null);
+      setStreamError(null);
       seen.current = new Set();
       return;
     }
@@ -126,6 +138,7 @@ export function useJobProgress(jobId: string | null): JobProgress {
     // that no longer exists, so they must not be shown as progress for this one.
     seen.current = new Set();
     setJob(null);
+    setStreamError(null);
     setConnecting(true);
 
     const closeSource = (): void => {
@@ -157,6 +170,7 @@ export function useJobProgress(jobId: string | null): JobProgress {
       }
       setJob({ ...next, completedStages: [...seen.current] });
       setConnecting(false);
+      setStreamError(null);
 
       // A terminal job cannot emit another checkpoint. Leaving the fallback
       // poll running here was a request every two seconds for the rest of the
@@ -229,15 +243,22 @@ export function useJobProgress(jobId: string | null): JobProgress {
         // done its job; a future `error` can start it again if the stream drops.
         if (!cancelled) {
           stopPolling();
+          setStreamError(null);
         }
       });
 
-      source.addEventListener('error', () => {
+      source.addEventListener('error', (event: Event) => {
         // A queued event can arrive after the effect was cleaned up (job id
         // change, navigation). Restarting a poll then would leak a request for
         // the rest of the page's life.
         if (cancelled) {
           return;
+        }
+        // The same DOM event covers a native transport drop and the server's
+        // `error` frame. Only a frame with a JSON message is a server failure;
+        // a native drop has no `data` and must not fabricate one.
+        if (streamErrorPayloadSchema.safeParse(eventPayload(event)).success) {
+          setStreamError(STREAM_ERROR_NOTICE);
         }
         // Fires on drop AND on a refused connection, so polling starts either
         // way. `source` is left to reconnect on its own until a terminal event.
@@ -285,6 +306,7 @@ export function useJobProgress(jobId: string | null): JobProgress {
     stage: job?.stage ?? null,
     completed,
     connecting,
+    streamError,
   };
 }
 
@@ -295,10 +317,16 @@ export function JobProgressView({
   progress: JobProgress;
   onCancel?: () => void;
 }) {
-  const { job, completed, connecting } = progress;
+  const { job, completed, connecting, streamError } = progress;
+  const notice = streamError === null ? null : <ErrorNotice message={streamError} />;
 
   if (job === null) {
-    return connecting ? <p className={styles.cardDescription}>Starting…</p> : null;
+    return (
+      <>
+        {notice}
+        {connecting ? <p className={styles.cardDescription}>Starting…</p> : null}
+      </>
+    );
   }
 
   const terminal = TERMINAL_STATUSES.has(job.status);
@@ -309,6 +337,7 @@ export function JobProgressView({
 
   return (
     <div>
+      {notice}
       <div className={styles.row} style={{ justifyContent: 'space-between' }}>
         <Badge tone={tone}>{job.status}</Badge>
         {onCancel !== undefined && !terminal && (

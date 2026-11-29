@@ -6,7 +6,12 @@ import type { Job } from '@renderflow/api-client';
 
 import { stubResponse } from '../../../../test/setup';
 
-import { JobProgressView, useJobProgress, type JobProgress } from './job-progress';
+import {
+  JobProgressView,
+  STREAM_ERROR_NOTICE,
+  useJobProgress,
+  type JobProgress,
+} from './job-progress';
 
 /**
  * The progress view.
@@ -38,7 +43,7 @@ function progress(
     ...overrides,
   };
 
-  return { job, stage, completed: completedStages, connecting: false };
+  return { job, stage, completed: completedStages, connecting: false, streamError: null };
 }
 
 type Listener = (event: Event) => void;
@@ -143,6 +148,20 @@ describe('JobProgressView', () => {
     expect(screen.getByText('Generation cancelled')).toBeInTheDocument();
     expect(screen.queryByText(/running,/)).not.toBeInTheDocument();
   });
+
+  it('announces a server-stream failure without echoing its details', () => {
+    const failed = progress('CAPTION', 'PLAN', [], { status: 'PROCESSING' });
+
+    render(
+      <JobProgressView
+        progress={{ ...failed, streamError: STREAM_ERROR_NOTICE }}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(STREAM_ERROR_NOTICE);
+    expect(screen.queryByText(/database/i)).not.toBeInTheDocument();
+  });
 });
 
 describe('useJobProgress lifecycle', () => {
@@ -229,6 +248,42 @@ describe('useJobProgress lifecycle', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     unmount();
+  });
+
+  it('surfaces a server error frame without echoing its internals', async () => {
+    const hook = renderHook(() => useJobProgress('j1'), { wrapper });
+    const source = onlySource();
+
+    act(() => {
+      source.emit('error', JSON.stringify({ message: 'database password leaked' }));
+    });
+
+    expect(hook.result.current.streamError).toBe(STREAM_ERROR_NOTICE);
+    expect(hook.result.current.streamError).not.toContain('password');
+
+    // The frame also preserves the existing fallback behavior.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      source.emit('progress', JSON.stringify(job({ status: 'PROCESSING' })));
+    });
+    expect(hook.result.current.streamError).toBeNull();
+
+    hook.unmount();
+  });
+
+  it('does not report a native transport error as a server failure', () => {
+    const hook = renderHook(() => useJobProgress('j1'), { wrapper });
+
+    act(() => {
+      onlySource().emit('error');
+    });
+
+    expect(hook.result.current.streamError).toBeNull();
+    hook.unmount();
   });
 
   it('refreshes both wallet queries when a reserved job starts being watched', () => {

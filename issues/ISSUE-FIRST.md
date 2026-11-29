@@ -37,9 +37,10 @@ posture, WAF/pentest/load tests, real email, backup scheduling and restore
 drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
 2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances), RF-20 (publish
-status), RF-21 (calendar chips), RF-22 (admin queues), RF-23 (analytics) and
-RF-24 (dashboard widgets) and RF-25 (SSE fallback poll) are closed. All
-High-priority defects, all four P2 items and two P3 items are fixed locally.
+status), RF-21 (calendar chips), RF-22 (admin queues), RF-23 (analytics),
+RF-24 (dashboard widgets), RF-25 (SSE fallback poll) and RF-26 (server error
+frames) are closed. All High-priority defects, all four P2 items and three P3
+items are fixed locally.
 
 ---
 
@@ -218,7 +219,7 @@ before the Medium/Low rows.
 | LIVE-007 | Analytics pages never refresh worker-updated metric snapshots                        | P2       | ✅ FIXED | RF-23; 5-min poll on all three analytics queries            |
 | LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | ✅ FIXED | RF-24; 30s poll on upcoming and notifications               |
 | LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | ✅ FIXED | RF-25; poll stops on `open`/valid `progress`                |
-| LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | 🔴 OPEN  | `jobs.controller.ts:137-140`, `job-progress.tsx:182-192`    |
+| LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | ✅ FIXED | RF-26; validated generic alert on server error frame        |
 | LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN  | `providers.tsx:104-111`, `test/harness.tsx:185-205`         |
 
 ---
@@ -807,6 +808,38 @@ the card is reviewed and the phase order is respected.
   two fake-timer regressions prove both recovery paths stop the poll and that a
   later `error` restarts it.
 
+### RF-26 — Surface server SSE error frames (LIVE-010)
+
+- **Problem:** the API sends `error({ message })` when progress polling fails,
+  then closes the stream. The web client's `error` listener treats that frame
+  exactly like a native transport error: it starts the fallback poll but never
+  tells the user the stream failed, so the failure is invisible.
+- **Evidence:** `apps/api/src/jobs/jobs.controller.ts:178-183` emits the frame;
+  `apps/web/src/app/posts/[postId]/job-progress.tsx:235-245` handles every
+  `error` event identically and `JobProgress` (`:80-86`) has no error field.
+- **Impact:** a server-side progress failure looks like a normal reconnect. The
+  user cannot distinguish "still working" from "live updates are degraded",
+  even though the fallback poll is already covering the gap.
+- **Fix plan:** validate the frame with zod, expose a generic retry notice on
+  `JobProgress`, and render it with the existing `ErrorNotice` (`role="alert"`).
+  Do **not** display or log the server's raw `message` — it can contain database
+  or provider internals. Keep the current polling behavior; clear the notice on
+  a valid checkpoint, a successful `open`, or a terminal result. No server event
+  contract change.
+- **Acceptance criteria:**
+  - a fake-timer test proves a server `error` frame sets the notice and keeps
+    polling, a native transport `error` does not fabricate a server failure,
+    and a valid checkpoint clears the notice;
+  - a view test proves the notice is exposed as an alert;
+  - existing SSE lifecycle and wallet-refresh tests stay green.
+- **Effort:** ~1 hour.
+- **Resolution:** the `error` listener now validates a JSON `{ message }` frame
+  and sets a generic `streamError` notice exposed on `JobProgress` and rendered
+  as an alert. Native transport errors do not fabricate a server failure, and
+  the notice clears on `open` or a valid checkpoint. Raw server messages are
+  never shown. Coverage: hook and view regressions cover both event kinds and
+  recovery.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -826,9 +859,9 @@ the next issue.
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
 6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-7. Remaining P2/P3 items, starting with LIVE-010–LIVE-011, §2.6 and §2.8, the
+7. Remaining P2/P3 items, starting with LIVE-011, §2.6 and §2.8, the
    documentation contradictions from §2.8.1, and the Phase 10 polish items.
-   LIVE-004–LIVE-009 are closed locally (RF-20–RF-25).
+   LIVE-004–LIVE-010 are closed locally (RF-20–RF-26).
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
@@ -865,6 +898,7 @@ green tests.
 | LIVE-007                          | Analytics snapshots refresh on a five-minute client cadence                    |
 | LIVE-008                          | Dashboard upcoming posts and notifications refresh every 30s                   |
 | LIVE-009                          | Fallback poll stops when SSE reconnects or delivers a checkpoint               |
+| LIVE-010                          | Server error frames surface a generic alert; raw messages stay hidden          |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |
