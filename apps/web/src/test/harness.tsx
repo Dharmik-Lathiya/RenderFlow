@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
@@ -7,7 +7,7 @@ import { ApiClientError, createApiClient, type DomainClient } from '@renderflow/
 
 import { stubResponse } from '../../test/setup';
 
-import { Providers } from '../lib/providers';
+import { createQueryClient, Providers } from '../lib/providers';
 
 /**
  * Test harness.
@@ -176,6 +176,20 @@ function matches(pattern: string, path: string): boolean {
 }
 
 /**
+ * Builds a deterministic test client from the production factory.
+ *
+ * Only retries and cache retention are overridden. Staleness and focus
+ * behavior stay identical, or a test can pass because of a refresh the browser
+ * would never perform.
+ */
+export function createTestQueryClient(): QueryClient {
+  return createQueryClient({
+    queries: { retry: false, gcTime: 0 },
+    mutations: { retry: false },
+  });
+}
+
+/**
  * Renders a component inside the real providers.
  *
  * A fresh `QueryClient` per test: a shared one leaks cached data between tests,
@@ -186,14 +200,7 @@ export function renderWithProviders(
   ui: ReactElement,
   client: DomainClient,
 ): ReturnType<typeof render> {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      // Deterministic: no retries, and nothing cached between tests. AGENTS.md
-      // section 9 - no reliance on wall-clock waits.
-      queries: { retry: false, gcTime: 0, staleTime: 0 },
-      mutations: { retry: false },
-    },
-  });
+  const queryClient = createTestQueryClient();
 
   const result = render(
     <Providers client={client} queryClient={queryClient}>

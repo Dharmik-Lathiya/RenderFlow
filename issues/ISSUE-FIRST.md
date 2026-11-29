@@ -38,9 +38,9 @@ drills. §2.8 lists the smaller documented gaps from the second audit pass.
 §2.9 records eleven locally fixable real-time/live-update defects found on
 2026-11-28; RF-18 (SSE lifecycle), RF-19 (credit balances), RF-20 (publish
 status), RF-21 (calendar chips), RF-22 (admin queues), RF-23 (analytics),
-RF-24 (dashboard widgets), RF-25 (SSE fallback poll) and RF-26 (server error
-frames) are closed. All High-priority defects, all four P2 items and three P3
-items are fixed locally.
+RF-24 (dashboard widgets), RF-25 (SSE fallback poll), RF-26 (server error
+frames) and RF-27 (test QueryClient defaults) are closed. All High-priority
+defects, all four P2 items and four P3 items are fixed locally.
 
 ---
 
@@ -220,7 +220,7 @@ before the Medium/Low rows.
 | LIVE-008 | Dashboard composite widgets are one-shot                                             | P3       | ✅ FIXED | RF-24; 30s poll on upcoming and notifications               |
 | LIVE-009 | Fallback poll keeps running after SSE recovers                                       | P3       | ✅ FIXED | RF-25; poll stops on `open`/valid `progress`                |
 | LIVE-010 | Server `error` frames are silently ignored by the web client                         | P3       | ✅ FIXED | RF-26; validated generic alert on server error frame        |
-| LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | 🔴 OPEN  | `providers.tsx:104-111`, `test/harness.tsx:185-205`         |
+| LIVE-011 | Web test harness uses different QueryClient staleness/focus defaults from production | P3       | ✅ FIXED | RF-27; shared factory, harness overrides retries only       |
 
 ---
 
@@ -840,6 +840,40 @@ the card is reviewed and the phase order is respected.
   never shown. Coverage: hook and view regressions cover both event kinds and
   recovery.
 
+### RF-27 — Align web test QueryClient defaults (LIVE-011)
+
+- **Problem:** `renderWithProviders` builds a fresh QueryClient with
+  `staleTime: 0` and the TanStack default `refetchOnWindowFocus: true`, while
+  production uses `staleTime: 15_000` and disables focus refetching. Tests can
+  therefore pass for components that only refresh because the harness refetches
+  on focus or treats every mount as stale.
+- **Evidence:** `apps/web/src/lib/providers.tsx:104-111` sets the production
+  values; `apps/web/src/test/harness.tsx:185-205` creates a look-alike client
+  with different values. `apps/web/src/lib/providers.spec.tsx` already treats
+  the production client as the single source of retry policy.
+- **Impact:** cache and live-update regressions can hide behind harness-only
+  refetches. A fix verified by these tests may not refresh in the browser, and
+  a harmless browser refresh can become a test-only network burst.
+- **Fix plan:** export one QueryClient factory from `providers.tsx` with the
+  production defaults, use it for both the app provider and the harness, and
+  allow the harness to override only the deterministic knobs (no retries, no
+  cache retention). Add a drift test that compares staleness and focus settings
+  between the factory and the harness, plus a test proving the harness keeps its
+  deterministic overrides. No application cache behavior changes.
+- **Acceptance criteria:**
+  - a test proves the harness inherits production `staleTime` and
+    `refetchOnWindowFocus` from the shared factory;
+  - a test proves the harness still disables query/mutation retries and sets
+    `gcTime: 0`;
+  - the existing 402 retry regression and all web component suites pass without
+    relying on harness-only focus refetches.
+- **Effort:** ~45 minutes.
+- **Resolution:** `createQueryClient()` is now the single source of production
+  defaults; `Providers` and `createTestQueryClient()` both use it. The harness
+  overrides only retries and `gcTime`, so it inherits `staleTime: 15_000` and
+  `refetchOnWindowFocus: false`. Coverage: default-drift, deterministic-override
+  and focus-event regressions, plus the existing 402 retry and full web suites.
+
 ---
 
 ## 4. Ordered work queue (issue-first sequence)
@@ -859,9 +893,9 @@ the next issue.
    AI/S3 verification (AUD-05) and a billing non-goal decision (DEPLOY-02).
 6. **RF-11, OPS-01, OPS-02** — infrastructure evidence: compose boot, panels,
    alerts, load/soak and a real backup/restore drill.
-7. Remaining P2/P3 items, starting with LIVE-011, §2.6 and §2.8, the
-   documentation contradictions from §2.8.1, and the Phase 10 polish items.
-   LIVE-004–LIVE-010 are closed locally (RF-20–RF-26).
+7. Remaining P2/P3 items, starting with §2.6 and §2.8, the documentation
+   contradictions from §2.8.1, and the Phase 10 polish items.
+   LIVE-004–LIVE-011 are closed locally (RF-20–RF-27).
 
 **Exit criterion for "production ready":** every gate in
 `PRODUCTION_READINESS.md §2` shows PASS with external evidence, not just local
@@ -899,6 +933,7 @@ green tests.
 | LIVE-008                          | Dashboard upcoming posts and notifications refresh every 30s                   |
 | LIVE-009                          | Fallback poll stops when SSE reconnects or delivers a checkpoint               |
 | LIVE-010                          | Server error frames surface a generic alert; raw messages stay hidden          |
+| LIVE-011                          | Test QueryClient inherits production staleness and focus behavior              |
 | AUD-35                            | Pre-deploy script passes `bash -n`                                             |
 | SEC-01 / ARCH-01                  | DB, Redis and S3 readiness probes registered at bootstrap                      |
 | SEC-05                            | Magic-byte MIME verification on upload                                         |

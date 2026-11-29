@@ -1,6 +1,6 @@
 'use client';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, type DefaultOptions } from '@tanstack/react-query';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
 import { ApiClientError, createApiClient, type DomainClient } from '@renderflow/api-client';
@@ -76,6 +76,50 @@ export function createBrowserApiClient(
   });
 }
 
+/**
+ * The single source of QueryClient defaults.
+ *
+ * Tests may override deterministic knobs (retries, cache retention), but they
+ * must inherit cache timing and focus behavior from here: a test client that
+ * is stale on every mount and refetches on focus can make a component pass for
+ * a refresh the browser would never perform.
+ */
+export function createQueryClient(overrides: DefaultOptions = {}): QueryClient {
+  const { queries, mutations, ...rest } = overrides;
+
+  return new QueryClient({
+    defaultOptions: {
+      ...rest,
+      queries: {
+        // The API is cookie-authenticated and the data is the user's own;
+        // refetching on every window focus makes the credit balance flicker
+        // for no reason.
+        refetchOnWindowFocus: false,
+        staleTime: 15_000,
+        retry: (failureCount, failure) => {
+          // Retrying a 401 just produces another 401, slower. A 402 is the
+          // upsell, not an error to retry.
+          if (
+            failure instanceof ApiClientError &&
+            (failure.status === 401 || failure.status === 402 || failure.status === 403)
+          ) {
+            return false;
+          }
+          return failureCount < 2;
+        },
+        ...queries,
+      },
+      mutations: {
+        // Never retry a mutation automatically. Every one of them either
+        // charges credits or publishes a post, and a silent retry is how a
+        // user pays twice for one click.
+        retry: false,
+        ...mutations,
+      },
+    },
+  });
+}
+
 export function Providers({
   children,
   client,
@@ -98,38 +142,7 @@ export function Providers({
   // `useState` with an initialiser, not a module constant: a QueryClient holds
   // cache and timers, and sharing one across requests on the server would leak
   // one user's data into another's render.
-  const [queryClient] = useState(
-    () =>
-      injectedQueryClient ??
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            // The API is cookie-authenticated and the data is the user's own;
-            // refetching on every window focus makes the credit balance flicker
-            // for no reason.
-            refetchOnWindowFocus: false,
-            staleTime: 15_000,
-            retry: (failureCount, failure) => {
-              // Retrying a 401 just produces another 401, slower. A 402 is the
-              // upsell, not an error to retry.
-              if (
-                failure instanceof ApiClientError &&
-                (failure.status === 401 || failure.status === 402 || failure.status === 403)
-              ) {
-                return false;
-              }
-              return failureCount < 2;
-            },
-          },
-          mutations: {
-            // Never retry a mutation automatically. Every one of them either
-            // charges credits or publishes a post, and a silent retry is how a
-            // user pays twice for one click.
-            retry: false,
-          },
-        },
-      }),
-  );
+  const [queryClient] = useState(() => injectedQueryClient ?? createQueryClient());
 
   const [apiClient] = useState(() => client ?? createBrowserApiClient());
 
