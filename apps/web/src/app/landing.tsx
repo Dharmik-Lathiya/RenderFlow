@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { ArrowRight, MarketingPage } from '../components/marketing';
+import { BackendWarmup } from './backend-warmup';
 import styles from './landing.module.css';
 
 /**
@@ -44,6 +45,7 @@ const FAQ = [
 export function Landing({ fontClassName }: { fontClassName?: string }) {
   return (
     <MarketingPage fontClassName={fontClassName}>
+      <BackendWarmup />
       <section className={styles.hero} aria-labelledby="hero-title">
         <div className={styles.heroCopy}>
           <p className={styles.eyebrow}>
