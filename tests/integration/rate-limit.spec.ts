@@ -694,5 +694,26 @@ describe('rate limiting (PROJECT.md section 15)', () => {
         await store.onModuleDestroy();
       }
     });
+
+    it('marks the decision degraded when fail-closed and Redis is unreachable', async () => {
+      // Multi-replica production can prefer protection over availability: the
+      // shared counter is gone, so auth/cost routes must not be allowed through
+      // unthrottled. The store reports `degraded`; the guard maps it to a 503.
+      const store = new RedisRateLimitStore('redis://127.0.0.1:1', { failOpen: false });
+
+      try {
+        const decision = await store.hit(
+          `unreachable-closed:${randomUUID()}`,
+          { limit: 1, windowMs: 60_000 },
+          Date.now(),
+        );
+
+        expect(decision.allowed).toBe(false);
+        expect(decision.remaining).toBe(0);
+        expect(decision.degraded).toBe(true);
+      } finally {
+        await store.onModuleDestroy();
+      }
+    });
   });
 });

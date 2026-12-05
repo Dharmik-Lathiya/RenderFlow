@@ -14,7 +14,7 @@ import type { RateLimitPolicy } from './rate-limit.config';
  */
 
 export interface RateLimitDecision {
-  /** False means the request must be rejected with 429. */
+  /** False means the request must be rejected with 429 (or 503 when degraded). */
   allowed: boolean;
   limit: number;
   remaining: number;
@@ -22,6 +22,11 @@ export interface RateLimitDecision {
   resetAt: number;
   /** Seconds until reset. Rounded up so `Retry-After: 0` is never emitted. */
   retryAfterSeconds: number;
+  /**
+   * True when the store could not enforce the limit and the deployment chose
+   * fail-closed behaviour. The guard maps this to 503, not 429.
+   */
+  degraded?: boolean;
 }
 
 export interface RateLimitStore {

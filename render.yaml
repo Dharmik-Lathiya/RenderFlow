@@ -20,6 +20,8 @@ envVarGroups:
         value: development
       - key: LOG_LEVEL
         value: info
+      # Render's edge proxy is the only trusted hop for the public web service.
+      # Keep the API private/reachable only through Render's router.
       - key: TRUST_PROXY
         value: '1'
       - key: CORS_ORIGINS
@@ -39,6 +41,8 @@ envVarGroups:
       # restart with `memory` silently resets every limit.
       - key: RATE_LIMIT_STORE
         value: redis
+      - key: RATE_LIMIT_FAIL_OPEN
+        value: 'false'
       - key: EMAIL_PROVIDER
         value: none
       - key: BILLING_PROVIDER

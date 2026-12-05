@@ -37,6 +37,8 @@ x-app-environment: &app-environment
   # The browser journey signs up several users from one address; production
   # limits stay in .env.example.
   RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+  RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-redis}
+  RATE_LIMIT_FAIL_OPEN: ${RATE_LIMIT_FAIL_OPEN:-true}
   RATE_LIMIT_LOGIN_IP: ${RATE_LIMIT_LOGIN_IP:-1000/15m}
   RATE_LIMIT_LOGIN_ACCOUNT: ${RATE_LIMIT_LOGIN_ACCOUNT:-1000/1h}
   RATE_LIMIT_REGISTER_IP: ${RATE_LIMIT_REGISTER_IP:-1000/1h}
@@ -119,6 +121,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.67.0@sha256:120f7ec77293459ccfdad66bb1db75ab72e8bfeab99f58b1cc2564cadcd7a9e7
+    profiles: ['observability']
+    restart: unless-stopped
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    ports:
+      - '9121:9121'
+    depends_on:
+      redis:
+        condition: service_healthy
 
   minio:
     # MinIO removed its community images from Docker Hub and Quay in September

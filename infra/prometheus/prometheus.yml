@@ -51,6 +51,7 @@ scrape_configs:
         labels:
           service: worker
 
+  # Redis does not expose Prometheus metrics natively; scrape the exporter.
   - job_name: redis
     static_configs:
-      - targets: ['redis:6379']
+      - targets: ['redis-exporter:9121']

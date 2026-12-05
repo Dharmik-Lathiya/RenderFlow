@@ -57,6 +57,7 @@ export async function mountBullBoard(
   authConfig: AuthConfig,
   audit: BullBoardAudit,
   basePath = '/api/v1/admin/queues',
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<BullBoardMount> {
   // Imported lazily: these are CJS packages with a UI bundle, and loading them at
   // module scope would pay for it in every test that boots the API. `import()`
@@ -85,7 +86,7 @@ export async function mountBullBoard(
     serverAdapter,
   });
 
-  app.use(basePath, adminOnly(authConfig, audit), serverAdapter.getRouter());
+  app.use(basePath, adminOnly(authConfig, audit, env), serverAdapter.getRouter());
 
   return {
     close: async () => {
@@ -106,7 +107,11 @@ export async function mountBullBoard(
  * page loads several of them; writing a row per asset would bury the actual
  * visits in noise.
  */
-export function adminOnly(authConfig: AuthConfig, audit?: BullBoardAudit) {
+export function adminOnly(
+  authConfig: AuthConfig,
+  audit?: BullBoardAudit,
+  env: NodeJS.ProcessEnv = process.env,
+) {
   return async (request: Request, response: Response, next: NextFunction): Promise<void> => {
     const token = extractToken(request);
 
@@ -145,7 +150,7 @@ export function adminOnly(authConfig: AuthConfig, audit?: BullBoardAudit) {
         // unauditable visit is exactly what this control exists to prevent.
         // Operators still have `redis-cli` and the DLQ endpoints during an
         // incident.
-        log().error(
+        log(env).error(
           { event: 'BULL_BOARD_AUDIT_FAILED', actorId: claims.sub },
           'refusing queue board access because the audit write failed',
         );
@@ -173,8 +178,8 @@ function truncatePath(path: string): string {
 
 let logger: ReturnType<typeof createLogger> | null = null;
 
-function log(): ReturnType<typeof createLogger> {
-  const level = process.env.LOG_LEVEL ?? (process.env.NODE_ENV === 'test' ? 'silent' : 'info');
+function log(env: NodeJS.ProcessEnv = process.env): ReturnType<typeof createLogger> {
+  const level = env.LOG_LEVEL ?? (env.NODE_ENV === 'test' ? 'silent' : 'info');
   logger ??= createLogger({ service: 'bull-board', level });
   return logger;
 }

@@ -1,10 +1,12 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { AppError, ERROR_CODES } from '@renderflow/common';
 import { auditLogs, getDb, outboxEvents, type Database } from '@renderflow/db';
+import type { Env } from '../config/env';
 import { findAbandonedOutbox, replayOutboxEvent } from '@renderflow/jobs';
 import {
   CreditError,
@@ -148,8 +150,14 @@ export interface PublishReplayResult {
 export class AdminService implements OnModuleInit {
   private db!: Database;
 
+  constructor(private readonly config: ConfigService<Env, true>) {}
+
   onModuleInit(): void {
     this.db = getDb();
+  }
+
+  outboxMaxAttempts(): number {
+    return this.config.get('OUTBOX_MAX_ATTEMPTS', { infer: true }) ?? 10;
   }
 
   /**

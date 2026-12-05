@@ -116,7 +116,7 @@ export class AdminController {
   @ApiOperation({ summary: 'Outbox events the relay gave up on' })
   async listOutbox(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: string) {
     const scope = await this.assertOperator(user);
-    const maxAttempts = Number(process.env.OUTBOX_MAX_ATTEMPTS ?? 10);
+    const maxAttempts = this.admin.outboxMaxAttempts();
     return { events: await this.admin.listOutbox(scope, maxAttempts, bounded(limit, 50, 200)) };
   }
 

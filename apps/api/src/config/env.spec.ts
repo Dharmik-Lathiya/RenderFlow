@@ -107,6 +107,23 @@ describe('loadEnv', () => {
     expect(loadEnv(BASE).METRICS_ENABLED).toBe(true);
   });
 
+  it('parses RATE_LIMIT_FAIL_OPEN and defaults to availability', () => {
+    // Fail-open is the backwards-compatible default. Production can opt into
+    // fail-closed with an explicit `false`, and only that exact string flips it.
+    expect(loadEnv(BASE).RATE_LIMIT_FAIL_OPEN).toBe(true);
+    expect(loadEnv({ ...BASE, RATE_LIMIT_FAIL_OPEN: 'true' }).RATE_LIMIT_FAIL_OPEN).toBe(true);
+    expect(loadEnv({ ...BASE, RATE_LIMIT_FAIL_OPEN: 'false' }).RATE_LIMIT_FAIL_OPEN).toBe(false);
+  });
+
+  it('applies the outbox relay defaults', () => {
+    expect(loadEnv(BASE)).toMatchObject({
+      OUTBOX_BATCH_SIZE: 50,
+      OUTBOX_POLL_INTERVAL_MS: 1_000,
+      OUTBOX_MAX_ATTEMPTS: 10,
+    });
+    expect(() => loadEnv({ ...BASE, OUTBOX_MAX_ATTEMPTS: '0' })).toThrow(/OUTBOX_MAX_ATTEMPTS/);
+  });
+
   it('reports every invalid key at once rather than one per run', () => {
     let issues: string[] = [];
     try {

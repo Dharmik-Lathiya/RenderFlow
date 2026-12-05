@@ -39,7 +39,8 @@ import { RedisRateLimitStore } from './rate-limit.store.redis';
         const storeType = configService.get('RATE_LIMIT_STORE', { infer: true });
         if (storeType === 'redis') {
           const redisUrl = configService.get('REDIS_URL', { infer: true });
-          return new RedisRateLimitStore(redisUrl);
+          const failOpen = configService.get('RATE_LIMIT_FAIL_OPEN', { infer: true });
+          return new RedisRateLimitStore(redisUrl, { failOpen });
         }
         return new InMemoryRateLimitStore();
       },

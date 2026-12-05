@@ -92,6 +92,19 @@ export const envSchema = z.object({
    * `redis`.
    */
   RATE_LIMIT_STORE: z.enum(['memory', 'redis']).default('memory'),
+  /**
+   * Behaviour when a Redis-backed rate limit store is unavailable.
+   *
+   * `true` keeps the API available during a Redis outage by allowing requests,
+   * which trades brute-force protection for availability. `false` fails closed
+   * with 503 so credential and cost-incurring endpoints cannot be abused while
+   * the shared counter is missing. Multi-replica production should prefer
+   * `false` for auth-sensitive deployments and must document the tradeoff.
+   */
+  RATE_LIMIT_FAIL_OPEN: z
+    .union([z.boolean(), z.string()])
+    .default(true)
+    .transform((value) => (typeof value === 'boolean' ? value : value !== 'false')),
   RATE_LIMIT_LOGIN_IP: rateLimitSpecSchema.default('10/15m'),
   RATE_LIMIT_LOGIN_ACCOUNT: rateLimitSpecSchema.default('30/1h'),
   RATE_LIMIT_REGISTER_IP: rateLimitSpecSchema.default('5/1h'),
@@ -192,6 +205,11 @@ export const envSchema = z.object({
     .union([z.boolean(), z.string()])
     .default(false)
     .transform((value) => (typeof value === 'boolean' ? value : value !== 'false')),
+
+  // --- outbox relay ---
+  OUTBOX_BATCH_SIZE: z.coerce.number().int().positive().default(50),
+  OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1_000),
+  OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().positive().default(10),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -98,6 +98,23 @@ export class RateLimitedError extends AppError {
   }
 }
 
+/** Raised when a shared limit store is unavailable and fail-closed is active. */
+export class RateLimitUnavailableError extends AppError {
+  constructor(
+    readonly rule: RateLimitRuleName,
+    decision: RateLimitDecision,
+  ) {
+    super(ERROR_CODES.SERVICE_UNAVAILABLE, undefined, {
+      details: {
+        rule,
+        limit: decision.limit,
+        retryAfterSeconds: decision.retryAfterSeconds,
+        reason: 'rate_limit_store_unavailable',
+      },
+    });
+  }
+}
+
 /**
  * Global rate limit guard.
  *
@@ -161,8 +178,8 @@ export class RateLimitGuard implements CanActivate {
 
       const key = `${rule.name}:${this.identityFor(rule.scope, request)}`;
       // A Redis-backed store is a network round trip; the guard awaits either
-      // store. Any failure there degrades to "allow" rather than blocking the
-      // API, so this await cannot throw for availability reasons.
+      // store. The store itself decides what an outage means: allow (fail open)
+      // or a `degraded` rejection that this guard turns into a 503 (fail closed).
       const decision = await this.store.hit(key, policy, now);
       decisions.push({ name: rule.name, decision });
 
@@ -170,6 +187,9 @@ export class RateLimitGuard implements CanActivate {
         // The reject happens here, before the controller, so the hash never runs.
         // Headers describe the rule that refused, so `Retry-After` is accurate.
         setRateLimitHeaders(response, decision);
+        if (decision.degraded) {
+          throw new RateLimitUnavailableError(rule.name, decision);
+        }
         throw new RateLimitedError(rule.name, decision);
       }
     }

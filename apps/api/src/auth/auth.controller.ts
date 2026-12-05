@@ -1,11 +1,13 @@
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { WalletBalance } from '@renderflow/credits';
 import { z } from 'zod';
 
 import { ValidationFailedError } from '@renderflow/common';
 
 import { CreditsService } from '../credits/credits.service';
+import type { Env } from '../config/env';
 import { RATE_LIMIT_RULES, RateLimit } from '../ratelimit/rate-limit.guard';
 import { UsersService, type MeResponse } from '../users/users.service';
 import { CSRF_COOKIE, REFRESH_TOKEN_COOKIE } from './auth.config';
@@ -52,6 +54,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly users: UsersService,
     private readonly credits: CreditsService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   /** POST /api/v1/auth/register - creates the user and grants the signup bonus. */
@@ -73,7 +76,7 @@ export class AuthController {
       { email: dto.email, password: dto.password, name: dto.name },
       sessionMeta(request),
     );
-    applySessionCookies(response, session);
+    applySessionCookies(response, session, this.isSecure());
     return toResponse(session);
   }
 
@@ -95,7 +98,7 @@ export class AuthController {
   ): Promise<AuthResponse> {
     const dto = parseBody(loginSchema, body);
     const session = await this.auth.login(dto.email, dto.password, sessionMeta(request));
-    applySessionCookies(response, session);
+    applySessionCookies(response, session, this.isSecure());
     return toResponse(session);
   }
 
@@ -110,7 +113,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: ResponseWithCookies,
   ): Promise<AuthResponse> {
     const session = await this.auth.refresh(readRefreshCookie(request), sessionMeta(request));
-    applySessionCookies(response, session);
+    applySessionCookies(response, session, this.isSecure());
     return toResponse(session);
   }
 
@@ -125,7 +128,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: ResponseWithCookies,
   ): Promise<void> {
     await this.auth.logout(readRefreshCookie(request));
-    clearSessionCookies(response);
+    clearSessionCookies(response, this.isSecure());
   }
 
   /**
@@ -144,7 +147,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: ResponseWithCookies,
   ): Promise<void> {
     await this.auth.logoutAll(user.id);
-    clearSessionCookies(response);
+    clearSessionCookies(response, this.isSecure());
   }
 
   /**
@@ -163,6 +166,10 @@ export class AuthController {
     ]);
 
     return { user: profile, wallet };
+  }
+
+  private isSecure(): boolean {
+    return this.config.get('NODE_ENV', { infer: true }) === 'production';
   }
 
   /**
@@ -274,8 +281,11 @@ function readRefreshCookie(request: RequestWithAuth): string {
  *   - `Secure` in production;
  *   - CSRF cookie deliberately readable, because the client must echo it.
  */
-function applySessionCookies(response: ResponseWithCookies, session: IssuedSession): void {
-  const secure = process.env.NODE_ENV === 'production';
+function applySessionCookies(
+  response: ResponseWithCookies,
+  session: IssuedSession,
+  secure: boolean,
+): void {
   const common: CookieSerializeOptions = { secure, sameSite: 'lax', path: '/' };
 
   response.cookie('rf_access', session.accessToken, {
@@ -308,8 +318,7 @@ function ms(seconds: number): number {
   return Math.max(0, Math.floor(seconds)) * 1000;
 }
 
-function clearSessionCookies(response: ResponseWithCookies): void {
-  const secure = process.env.NODE_ENV === 'production';
+function clearSessionCookies(response: ResponseWithCookies, secure: boolean): void {
   for (const name of ['rf_access', REFRESH_TOKEN_COOKIE, CSRF_COOKIE]) {
     response.clearCookie(name, {
       secure,

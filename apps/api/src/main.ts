@@ -98,9 +98,15 @@ async function bootstrap(): Promise<void> {
   // its own admin check - see the comment in that file.
   if (env.BULL_BOARD_ENABLED) {
     const admin = app.get(AdminService);
-    const board = await mountBullBoard(app, authConfig, {
-      record: (access) => admin.recordQueueBoardAccess(access),
-    });
+    const board = await mountBullBoard(
+      app,
+      authConfig,
+      {
+        record: (access) => admin.recordQueueBoardAccess(access),
+      },
+      undefined,
+      process.env,
+    );
     shutdown.registerDrain('bull-board', () => board.close());
   }
 

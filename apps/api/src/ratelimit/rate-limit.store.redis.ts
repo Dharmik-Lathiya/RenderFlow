@@ -22,10 +22,11 @@ import type { RateLimitDecision, RateLimitStore } from './rate-limit.store';
  * The script also returns `PTTL` in the same round trip, so the headers describe
  * the real window instead of a fresh one invented by the caller.
  *
- * Availability trade: if Redis is unreachable the request is ALLOWED, not
- * rejected. A rate limiter protects the service; failing closed would turn a
- * Redis outage into a full API outage for every user. Failures are logged at a
- * throttled rate so an outage is visible without flooding the log.
+ * Availability trade: when Redis is unreachable, behaviour is controlled by
+ * `failOpen`. Allowing keeps the API available during an outage but removes
+ * shared throttling; failing closed protects auth/cost routes but degrades
+ * availability. Failures are logged at a throttled rate so an outage is visible
+ * without flooding the log.
  */
 
 const INCREMENT_SCRIPT = `
@@ -58,9 +59,11 @@ function log(): ReturnType<typeof createLogger> {
 export class RedisRateLimitStore implements RateLimitStore, OnModuleDestroy {
   private readonly client: Redis;
   private readonly connection: Promise<void>;
+  private readonly failOpen: boolean;
   private lastFailureLogAt = 0;
 
-  constructor(redisUrl: string) {
+  constructor(redisUrl: string, options: { failOpen?: boolean } = {}) {
+    this.failOpen = options.failOpen ?? true;
     // Reuse the queue's URL/TLS parsing so `redis://user:pass@host:6379/2` and
     // `rediss://` behave identically everywhere. Its `maxRetriesPerRequest:
     // null` is BullMQ's blocking-command default; a limiter must fail fast
@@ -105,7 +108,7 @@ export class RedisRateLimitStore implements RateLimitStore, OnModuleDestroy {
     }
 
     if (this.client.status !== 'ready') {
-      return this.allow(policy, now);
+      return this.degrade(policy, now);
     }
 
     try {
@@ -130,22 +133,35 @@ export class RedisRateLimitStore implements RateLimitStore, OnModuleDestroy {
       };
     } catch (error) {
       this.logFailure(error);
-      return this.allow(policy, now);
+      return this.degrade(policy, now);
     }
   }
 
   /**
-   * The degraded decision: allow, reporting the full budget because no shared
-   * counter was observed. See the class comment for why this is not "fail
-   * closed".
+   * The degraded decision.
+   *
+   * When `failOpen` is true we allow, reporting the full budget because no
+   * shared counter was observed. When false we reject with 503 semantics at the
+   * guard layer so auth/cost-incurring routes cannot be abused during a Redis
+   * outage in multi-replica deployments.
    */
-  private allow(policy: RateLimitPolicy, now: number): RateLimitDecision {
+  private degrade(policy: RateLimitPolicy, now: number): RateLimitDecision {
+    if (this.failOpen) {
+      return {
+        allowed: true,
+        limit: policy.limit,
+        remaining: policy.limit,
+        resetAt: now + policy.windowMs,
+        retryAfterSeconds: Math.max(1, Math.ceil(policy.windowMs / 1000)),
+      };
+    }
     return {
-      allowed: true,
+      allowed: false,
       limit: policy.limit,
-      remaining: policy.limit,
+      remaining: 0,
       resetAt: now + policy.windowMs,
       retryAfterSeconds: Math.max(1, Math.ceil(policy.windowMs / 1000)),
+      degraded: true,
     };
   }
 

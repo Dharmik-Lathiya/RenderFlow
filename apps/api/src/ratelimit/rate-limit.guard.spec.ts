@@ -11,6 +11,7 @@ import {
   RateLimitByUser,
   RateLimitGuard,
   RateLimitedError,
+  RateLimitUnavailableError,
   UserRateLimitGuard,
   setRateLimitHeaders,
   tightestDecision,
@@ -189,6 +190,46 @@ describe('RateLimitGuard', () => {
       expect(error.code).toBe('RATE_LIMITED');
       expect(error.httpStatus).toBe(429);
       expect(error.details).toMatchObject({ rule: 'LOGIN_IP', limit: 1 });
+    });
+
+    it('maps a degraded store decision to a 503, not a 429', async () => {
+      // A fail-closed deployment cannot enforce the limit while Redis is down.
+      // Answering 429 would tell the client to wait for a window that does not
+      // exist; 503 says the limiter itself is unavailable, which is the truth.
+      const store: RateLimitStore = {
+        hit: async (_key, policy, now) => ({
+          allowed: false,
+          limit: policy.limit,
+          remaining: 0,
+          resetAt: now + policy.windowMs,
+          retryAfterSeconds: Math.max(1, Math.ceil(policy.windowMs / 1000)),
+          degraded: true,
+        }),
+        reset: () => undefined,
+        size: () => 0,
+      };
+      const { guard, context } = harness({
+        env: { RATE_LIMIT_LOGIN_IP: '10/15m' },
+        store,
+        metadata: [{ name: RATE_LIMIT_RULES.LOGIN_IP, scope: 'ip' }],
+        request: request(),
+      });
+
+      let thrown: unknown;
+      try {
+        await guard.canActivate(context);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(RateLimitUnavailableError);
+      const error = thrown as RateLimitUnavailableError;
+      expect(error.code).toBe('SERVICE_UNAVAILABLE');
+      expect(error.httpStatus).toBe(503);
+      expect(error.details).toMatchObject({
+        rule: 'LOGIN_IP',
+        reason: 'rate_limit_store_unavailable',
+      });
     });
 
     it('skips a rule explicitly configured to 0', async () => {
