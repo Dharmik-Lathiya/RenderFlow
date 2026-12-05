@@ -3,16 +3,33 @@ import path from 'node:path';
 
 import { render, screen } from '@testing-library/react';
 
+import { Providers } from '../lib/providers';
 import { Landing } from './landing';
 
 /**
  * The landing page is mostly copy, which is exactly why it needs tests: copy is
  * where links rot, prices drift out of date, and an accessibility label quietly
  * disappears. No network, no router and no client state are involved.
+ *
+ * `Landing` mounts `BackendWarmup`, which reads the API client from
+ * `<Providers>`. Wrapping each render mirrors the root layout and keeps the
+ * warmup request off the network with a stub client.
  */
+function renderLanding(): ReturnType<typeof render> {
+  const client = {
+    transport: { health: { live: jest.fn().mockResolvedValue({ status: 'ok' }) } },
+  } as never;
+
+  return render(
+    <Providers client={client}>
+      <Landing />
+    </Providers>,
+  );
+}
+
 describe('landing page', () => {
   it('states the offer and has exactly one h1', () => {
-    render(<Landing />);
+    renderLanding();
 
     expect(
       screen.getByRole('heading', {
@@ -24,7 +41,7 @@ describe('landing page', () => {
   });
 
   it('sends every primary and sign-in link to a real page', () => {
-    render(<Landing />);
+    renderLanding();
 
     const startLinks = screen.getAllByRole('link', { name: /start free/i });
     expect(startLinks.length).toBeGreaterThanOrEqual(3);
@@ -40,7 +57,7 @@ describe('landing page', () => {
   });
 
   it('points every in-page anchor at a section that exists', () => {
-    const { container } = render(<Landing />);
+    const { container } = renderLanding();
 
     const anchors = [...container.querySelectorAll<HTMLAnchorElement>('a[href]')];
     expect(anchors.length).toBeGreaterThan(0);
@@ -56,7 +73,7 @@ describe('landing page', () => {
   });
 
   it('describes the product preview instead of exposing decorative layers', () => {
-    const { container } = render(<Landing />);
+    const { container } = renderLanding();
 
     expect(
       screen.getByRole('img', { name: /preview of the renderflow studio/i }),
@@ -68,7 +85,7 @@ describe('landing page', () => {
   });
 
   it('uses native details for the FAQ', () => {
-    const { container } = render(<Landing />);
+    const { container } = renderLanding();
 
     const details = [...container.querySelectorAll('details')];
     expect(details.length).toBeGreaterThanOrEqual(4);
@@ -82,7 +99,7 @@ describe('landing page', () => {
   });
 
   it('does not print a hardcoded credit amount or price', () => {
-    const { container } = render(<Landing />);
+    const { container } = renderLanding();
     const text = container.textContent ?? '';
 
     // The signup bonus and asset prices come from `SIGNUP_BONUS_CREDITS` and
