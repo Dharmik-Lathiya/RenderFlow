@@ -84,6 +84,15 @@ describe('landing page', () => {
     expect(container.querySelectorAll('img')).toHaveLength(0);
   });
 
+  it('shows three sample posters and links to the workflow', () => {
+    const { container } = renderLanding();
+    expect(container.querySelectorAll('#features svg')).toHaveLength(3);
+    expect(screen.getByRole('link', { name: /see how it works/i })).toHaveAttribute(
+      'href',
+      '#how-it-works',
+    );
+  });
+
   it('uses native details for the FAQ', () => {
     const { container } = renderLanding();
 

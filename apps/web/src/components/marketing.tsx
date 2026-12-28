@@ -26,7 +26,7 @@ export function MarketingHeader() {
 
         <nav className={styles.headerNav} aria-label="Primary">
           <Link className={styles.navLink} href="/#features">
-            Features
+            Example
           </Link>
           <Link className={styles.navLink} href="/pricing">
             Pricing
@@ -68,10 +68,7 @@ export function MarketingFooter() {
           <Link href="/" className={styles.brand} aria-label="RenderFlow home">
             <BrandLogo />
           </Link>
-          <p className={styles.footerCopy}>
-            An AI marketing studio and social scheduler for teams that would rather ship the
-            campaign than chase the calendar.
-          </p>
+          <p className={styles.footerCopy}>Create and schedule social posts with your team.</p>
         </div>
 
         {/*
@@ -81,7 +78,7 @@ export function MarketingFooter() {
         <nav className={styles.footerGroups} aria-label="Footer">
           <FooterGroup title="Product">
             <Link className={styles.footerLink} href="/#features">
-              Features
+              Example
             </Link>
             <Link className={styles.footerLink} href="/pricing">
               Pricing
@@ -122,7 +119,6 @@ export function MarketingFooter() {
 
       <div className={styles.footerMeta}>
         <span>© {new Date().getFullYear()} RenderFlow</span>
-        <span>Built for small teams with big calendars.</span>
       </div>
     </footer>
   );
