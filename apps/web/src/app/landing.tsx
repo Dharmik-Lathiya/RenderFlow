@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { PosterGallery } from './poster-gallery';
 import { CampaignStudio } from './campaign-studio';
 import { Campaign } from './campaign';
 
@@ -26,9 +27,9 @@ export function Landing({ fontClassName }: { fontClassName?: string }) {
         </div>
       </section>
       <section className={styles.gallery} aria-label="Campaign example">
-        <div className={styles.fan}>
+        <PosterGallery>
           <Campaign />
-        </div>
+        </PosterGallery>
         <div className={styles.caption}>
           <span>Sample campaign / Slow travel</span>
           <Link href="/examples">View campaign →</Link>

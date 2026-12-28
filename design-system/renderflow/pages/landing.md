@@ -97,3 +97,11 @@ above its content.
       labelling.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` pass.
 - [ ] Check narrow and wide viewports for clipping and horizontal overflow.
+
+## Poster motion
+
+The server renders all three SVG posters. On hover-capable screens at least
+900px wide, the gallery loads Three.js and GSAP near the viewport. Curved
+paper meshes use the same SVGs as textures. Pointer movement animates the
+closest poster, and rendering pauses when the animation settles. Keep the
+SVG layout visible for reduced motion, touch screens and unavailable WebGL.
