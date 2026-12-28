@@ -155,7 +155,9 @@
   display: grid;
   grid-template-columns: 45% 1fr;
 }
-.split h2,
+.split > h2,
+.split h1,
+.intro h1,
 .end h2 {
   font-size: clamp(32px, 3.4vw, 48px);
   font-weight: 500;
@@ -176,6 +178,7 @@
 .steps li + li {
   margin-top: 32px;
 }
+.steps h2,
 .split h3,
 .split summary {
   font-size: 19px;
@@ -305,4 +308,39 @@
 .landing :focus-visible {
   outline: 2px solid var(--lp-accent);
   outline-offset: 2px;
+}
+.split header {
+  max-width: 38ch;
+  padding-right: 24px;
+}
+.split header p,
+.intro p {
+  color: var(--lp-muted);
+  font-size: 17px;
+  margin: 16px 0 0;
+}
+.intro {
+  padding: clamp(40px, 6vw, 80px) 0;
+  max-width: 54ch;
+}
+.intro p:first-child {
+  margin: 0 0 12px;
+  color: var(--lp-accent);
+  font-size: 14px;
+}
+.gallery .posters + .split {
+  margin-top: 5vw;
+}
+.plan p + h3 {
+  margin-top: 30px;
+}
+.caption a {
+  font-weight: 600;
+  color: var(--lp-ink);
+}
+@media (max-width: 560px) {
+  .caption {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
 }

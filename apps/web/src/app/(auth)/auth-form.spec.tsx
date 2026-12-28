@@ -10,6 +10,22 @@ import { renderWithProviders, stubApi } from '../../test/harness';
  * to recover.
  */
 describe('AuthForm', () => {
+  it.each(['login', 'register'] as const)(
+    'can reveal and hide the password without submitting %s',
+    (mode) => {
+      const { client, calls } = stubApi({});
+      renderWithProviders(<AuthForm mode={mode} />, client);
+      const password = screen.getByLabelText('Password');
+      expect(password).toHaveAttribute('type', 'password');
+      fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+      expect(password).toHaveAttribute('type', 'text');
+      fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+      expect(password).toHaveAttribute('type', 'password');
+      expect(calls).toHaveLength(0);
+      expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+      expect(screen.getByRole('link', { name: 'RenderFlow home' })).toHaveAttribute('href', '/');
+    },
+  );
   it('sends the name when registering', async () => {
     const { client, calls } = stubApi({
       'POST /auth/register': {

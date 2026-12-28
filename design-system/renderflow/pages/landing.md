@@ -17,7 +17,7 @@ Turn a first-time visitor into a registered account.
 | --------- | -------------------- | --------------- | ------------------------------------------- |
 | Primary   | **Start free**       | `/register`     | Repeated in the header, hero and final CTA. |
 | Secondary | **Sign in**          | `/login`        | Header and footer.                          |
-| Tertiary  | **See how it works** | `#how-it-works` | Anchor; no JavaScript required.             |
+| Tertiary  | **See how it works** | `/how-it-works` | Standalone workflow page.                   |
 
 The page must be useful with JavaScript disabled and must not require an account
 to read.
@@ -32,7 +32,7 @@ but no time to produce a month of content by hand.
 1. **H1 — A month of marketing. Made in an afternoon.**
 2. Explain how a brief becomes editable posts that the user approves.
 3. Show one sample campaign as three original illustrated posters.
-4. Explain the workflow and answer common questions about credits and scheduling.
+4. Link to the workflow, pricing and common questions on separate pages.
 
 **Honesty constraints**
 
@@ -53,9 +53,11 @@ above its content.
 - Centre the headline and actions. Use Geist for the first line and italic
   Georgia for the second. Reserve ember for emphasis and ink for primary actions.
 - Keep the sample series together in three equal columns at every width.
-  The original `#features` anchor opens this example.
-- Use an ordered list for `#how-it-works` and native disclosure controls for
-  `#faq`. Separate sections with fine rules and finish with a registration link.
+  Link to `/examples` for the brief, captions and posting plan.
+- Use an ordered list on `/how-it-works` and native disclosures on `/faq`.
+  All public navigation links open routes with their own canonical URLs.
+- Account screens share a centred form, theme control and legal links. Sign-in
+  and registration include a password visibility button.
 - Keep the palette scoped to `.landing`. The contrast checks in
   `landing.spec.tsx` read the colour tokens directly from the CSS module.
 
@@ -86,8 +88,8 @@ above its content.
 ## 6. Acceptance criteria
 
 - [ ] `GET /` returns `200` without a session and renders no application sidebar.
-- [ ] `Start free` links to `/register`; `Sign in` links to `/login`; anchor
-      links resolve to existing section ids.
+- [ ] `Start free` links to `/register`; `Sign in` links to `/login`; navigation
+      links open standalone pages.
 - [ ] The page works with JavaScript disabled (server-rendered, native FAQ).
 - [ ] No fake logos, testimonials, ratings or customer metrics.
 - [ ] No hardcoded credit amount or price.

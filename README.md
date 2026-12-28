@@ -189,8 +189,9 @@ its own `postgres:5432` / `redis:6379` URLs.
 | Grafana        | http://localhost:3001                               |
 
 The landing page is server-rendered and needs no session; the application shell
-starts at `/dashboard`. The sample campaign and layout are documented in
-`design-system/renderflow/`.
+starts at `/dashboard`. Explore the campaign at `/examples`, read the workflow
+at `/how-it-works`, or visit `/faq`. Sign-in and registration share the same
+account layout as password recovery and email verification.
 
 The app follows the OS colour scheme until you choose Light or Dark in the
 sidebar. That choice is stored in this browser and applied by a pre-paint script,

@@ -10,6 +10,7 @@ import { useApi } from '../../lib/providers';
 import { AuthShell } from '../../components/auth-shell';
 import { Icon } from '../../components/icons';
 import { Button, ErrorNotice, Field } from '../../components/ui';
+import authStyles from '../../components/auth-shell.module.css';
 import styles from '../../components/ui.module.css';
 
 /**
@@ -29,6 +30,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState({ name: false, email: false, password: false });
 
@@ -80,8 +82,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
       title={mode === 'register' ? 'Create your account' : 'Sign in'}
       description={
         mode === 'register'
-          ? 'Every new account starts with 50 free credits. No card required.'
-          : 'Pick up where you left off and keep the campaign moving.'
+          ? 'Start with free credits. No card required.'
+          : 'Continue to your RenderFlow workspace.'
       }
       footer={
         <p className={styles.authSwitch}>
@@ -143,16 +145,26 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           }
         >
           {({ id, describedBy, invalid }) => (
-            <input
-              id={id}
-              type="password"
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              onBlur={() => setTouched((state) => ({ ...state, password: true }))}
-            />
+            <div className={authStyles.password}>
+              <input
+                id={id}
+                type={visible ? 'text' : 'password'}
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                onBlur={() => setTouched((state) => ({ ...state, password: true }))}
+              />
+              <button
+                type="button"
+                aria-controls={id}
+                aria-label={visible ? 'Hide password' : 'Show password'}
+                onClick={() => setVisible(!visible)}
+              >
+                {visible ? 'Hide' : 'Show'}
+              </button>
+            </div>
           )}
         </Field>
 

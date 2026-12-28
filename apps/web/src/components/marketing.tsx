@@ -25,16 +25,16 @@ export function MarketingHeader() {
         </Link>
 
         <nav className={styles.headerNav} aria-label="Primary">
-          <Link className={styles.navLink} href="/#features">
-            Example
+          <Link className={styles.navLink} href="/examples">
+            Examples
           </Link>
           <Link className={styles.navLink} href="/pricing">
             Pricing
           </Link>
-          <Link className={styles.navLink} href="/#how-it-works">
+          <Link className={styles.navLink} href="/how-it-works">
             How it works
           </Link>
-          <Link className={styles.navLink} href="/#faq">
+          <Link className={styles.navLink} href="/faq">
             FAQ
           </Link>
           <Link className={styles.navLink} href="/about">
@@ -77,14 +77,17 @@ export function MarketingFooter() {
         */}
         <nav className={styles.footerGroups} aria-label="Footer">
           <FooterGroup title="Product">
-            <Link className={styles.footerLink} href="/#features">
-              Example
+            <Link className={styles.footerLink} href="/examples">
+              Examples
             </Link>
             <Link className={styles.footerLink} href="/pricing">
               Pricing
             </Link>
-            <Link className={styles.footerLink} href="/#how-it-works">
+            <Link className={styles.footerLink} href="/how-it-works">
               How it works
+            </Link>
+            <Link className={styles.footerLink} href="/faq">
+              FAQ
             </Link>
             <Link className={styles.footerLink} href="/about">
               About

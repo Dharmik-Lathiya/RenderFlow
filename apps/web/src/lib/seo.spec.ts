@@ -131,7 +131,17 @@ describe('SEO strings and structured data', () => {
     });
 
     it('keeps every canonical and og:url pointing at a real marketing route', () => {
-      for (const route of ['pricing', 'about', 'contact', 'security', 'terms', 'privacy']) {
+      for (const route of [
+        'examples',
+        'how-it-works',
+        'faq',
+        'pricing',
+        'about',
+        'contact',
+        'security',
+        'terms',
+        'privacy',
+      ]) {
         const page = readSrc('app', route, 'page.tsx');
 
         expect(page).toContain(`canonical: '/${route}'`);

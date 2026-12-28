@@ -67,9 +67,8 @@ describe('marketing navigation', () => {
     expect(links.length).toBeGreaterThan(5);
 
     for (const href of links) {
-      // `/#features` is an anchor on the landing page, not a route of its own.
-      const [route = ''] = href.split('#');
-      expect(routes.has(route === '' ? '/' : route)).toBe(true);
+      expect(href).not.toContain('#');
+      expect(routes.has(href)).toBe(true);
     }
   });
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 
 import { Providers } from '../lib/providers';
+import FAQPage from './faq/page';
 import { Landing } from './landing';
 
 /**
@@ -56,19 +57,19 @@ describe('landing page', () => {
     }
   });
 
-  it('points every in-page anchor at a section that exists', () => {
+  it('links to standalone public pages', () => {
     const { container } = renderLanding();
 
+    for (const path of ['/examples', '/faq', '/how-it-works'])
+      expect(
+        container.querySelector('nav[aria-label="Primary"] a[href="' + path + '"]'),
+      ).toBeInTheDocument();
     const anchors = [...container.querySelectorAll<HTMLAnchorElement>('a[href]')];
     expect(anchors.length).toBeGreaterThan(0);
 
     for (const anchor of anchors) {
       const href = anchor.getAttribute('href');
-      expect(href).toMatch(/^(\/|#)/);
-
-      if (href?.startsWith('#')) {
-        expect(container.querySelector(href)).not.toBeNull();
-      }
+      expect(href).toMatch(/^\/[^#]*$/);
     }
   });
 
@@ -86,15 +87,15 @@ describe('landing page', () => {
 
   it('shows three sample posters and links to the workflow', () => {
     const { container } = renderLanding();
-    expect(container.querySelectorAll('#features svg')).toHaveLength(3);
+    expect(container.querySelectorAll('[role="img"] svg')).toHaveLength(3);
     expect(screen.getByRole('link', { name: /see how it works/i })).toHaveAttribute(
       'href',
-      '#how-it-works',
+      '/how-it-works',
     );
   });
 
   it('uses native details for the FAQ', () => {
-    const { container } = renderLanding();
+    const { container } = render(<FAQPage />);
 
     const details = [...container.querySelectorAll('details')];
     expect(details.length).toBeGreaterThanOrEqual(4);

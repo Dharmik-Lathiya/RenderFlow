@@ -1,413 +1,144 @@
-/*
- * Auth screens sit outside the application shell, so they get their own frame.
- *
- * The brand panel keeps a dark, ink-coloured surface in both themes on purpose:
- * it is a fixed piece of brand furniture, not a second content surface that has
- * to mirror the reader's appearance choice. The form side uses the regular app
- * tokens, so it still follows light and dark.
- */
-
 .shell {
-  display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
   min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
   background: var(--bg);
   color: var(--fg);
 }
-
-/* --- brand panel --------------------------------------------------------- */
-
-.aside {
-  --logo-ink: var(--on-ink);
-  --logo-flow: var(--accent-on-ink);
-  --logo-swoosh-start: var(--accent-on-ink);
-  --logo-swoosh-mid: var(--secondary-on-ink);
-  --logo-swoosh-end: color-mix(in srgb, var(--secondary-on-ink) 45%, white);
-
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-  padding: clamp(1.6rem, 4vw, 3.2rem);
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 14% 6%, rgb(255 107 61 / 22%), transparent 32%),
-    radial-gradient(circle at 88% 82%, rgb(245 165 36 / 10%), transparent 36%),
-    linear-gradient(
-      158deg,
-      var(--ink-panel) 0%,
-      color-mix(in srgb, var(--ink-panel) 86%, var(--secondary-on-ink)) 48%,
-      var(--ink-panel) 100%
-    );
-  color: var(--on-ink);
-  isolation: isolate;
-}
-
-.aside::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image:
-    linear-gradient(rgb(255 255 255 / 3.5%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 3.5%) 1px, transparent 1px);
-  background-size: 46px 46px;
-  mask-image: linear-gradient(180deg, rgb(0 0 0 / 55%), transparent 72%);
-  content: '';
-  pointer-events: none;
-}
-
-.aside::after {
-  position: absolute;
-  right: -11rem;
-  bottom: -13rem;
-  z-index: -1;
-  width: 32rem;
-  height: 32rem;
-  border: 1px solid rgb(255 107 61 / 16%);
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 5rem rgb(255 107 61 / 4%),
-    0 0 0 10rem rgb(255 107 61 / 2.5%);
-  content: '';
-  pointer-events: none;
-}
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  color: var(--on-ink);
-  text-decoration: none;
-}
-
-.asideCopy {
-  position: relative;
-  z-index: 1;
-  max-width: 31rem;
-  margin-top: clamp(2.6rem, 9vh, 6.2rem);
-}
-
-.asideEyebrow {
-  margin: 0;
-  color: var(--accent-on-ink);
-  font-size: 0.67rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.asideTitle {
-  max-width: 24rem;
-  margin: 0.7rem 0 0;
-  color: var(--on-ink);
-  font-family:
-    var(--font-display, 'Bricolage Grotesque'), var(--font-geist-sans, 'Geist'), sans-serif;
-  font-size: clamp(2rem, 3.5vw, 3rem);
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 1.03;
-}
-
-.asideLede {
-  max-width: 29rem;
-  margin: 1rem 0 0;
-  color: var(--muted-on-ink);
-  font-size: 0.93rem;
-  line-height: 1.65;
-}
-
-.asideList {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-  margin: 1.9rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.asideItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.7rem;
-  color: var(--muted-on-ink);
-  font-size: 0.78rem;
-  line-height: 1.55;
-}
-
-.asideItemIcon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 1.65rem;
-  height: 1.65rem;
-  border: 1px solid var(--border-on-ink);
-  border-radius: 7px;
-  background: rgb(255 255 255 / 5%);
-  color: var(--secondary-on-ink);
-}
-
-.asideItem strong {
-  display: block;
-  margin-bottom: 0.08rem;
-  color: var(--on-ink);
-  font-size: 0.81rem;
-  font-weight: 600;
-}
-
-/* --- queue preview ------------------------------------------------------- */
-
-.preview {
-  width: 100%;
-  max-width: 27rem;
-  margin-top: auto;
-  padding: 0.85rem;
-  border: 1px solid var(--border-on-ink);
-  border-radius: 14px;
-  background: rgb(255 255 255 / 4%);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 32%);
-  backdrop-filter: blur(8px);
-}
-
-.previewTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.1rem 0.15rem 0.65rem;
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
-}
-
-.previewLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--on-ink);
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-
-.previewLabel svg {
-  color: var(--accent-on-ink);
-}
-
-.previewCount {
-  color: var(--muted-on-ink);
-  font-size: 0.65rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.previewRow {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.6rem 0.15rem;
-  border-bottom: 1px solid rgb(255 255 255 / 6%);
-}
-
-.previewRow:last-child {
-  border-bottom: 0;
-  padding-bottom: 0.15rem;
-}
-
-.previewDot {
-  flex: none;
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 999px;
-}
-
-.previewDotReady {
-  background: var(--success-on-ink);
-  box-shadow: 0 0 0 3px rgb(47 182 124 / 12%);
-}
-
-.previewDotDraft {
-  background: var(--warning-on-ink);
-  box-shadow: 0 0 0 3px rgb(245 165 36 / 12%);
-}
-
-.previewCopy {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.1rem;
-  min-width: 0;
-}
-
-.previewTitle {
-  overflow: hidden;
-  color: var(--on-ink);
-  font-size: 0.72rem;
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.previewMeta {
-  color: color-mix(in srgb, var(--muted-on-ink) 72%, transparent);
-  font-size: 0.64rem;
-}
-
-.previewStatus {
-  flex: none;
-  padding: 0.1rem 0.42rem;
-  border: 1px solid var(--border-on-ink);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 5%);
-  color: var(--muted-on-ink);
-  font-size: 0.6rem;
-  font-weight: 600;
-}
-
-.asideFootnote {
-  margin: clamp(1.4rem, 4vh, 2.6rem) 0 0;
-  color: color-mix(in srgb, var(--muted-on-ink) 58%, transparent);
-  font-size: 0.66rem;
-}
-
-/* --- form side ----------------------------------------------------------- */
-
-.main {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-  padding: clamp(1.25rem, 3.5vw, 2.6rem);
-  background: radial-gradient(circle at 88% 0%, var(--glow), transparent 30%), var(--bg);
-}
-
-.topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 2.35rem;
-}
-
-.mobileBrand {
-  display: none;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.themeSlot {
-  margin-left: auto;
-}
-
-.formWrap {
-  width: 100%;
-  max-width: 24.5rem;
-  margin: auto;
-  padding: clamp(1.6rem, 5vh, 3.4rem) 0;
-}
-
-.formHead {
-  margin-bottom: 1.7rem;
-}
-
-.eyebrow {
-  margin: 0;
-  color: var(--accent);
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-}
-
-.title {
-  margin: 0.55rem 0 0;
-  color: var(--fg);
-  font-size: clamp(1.7rem, 2.6vw, 2.05rem);
-  letter-spacing: -0.04em;
-  line-height: 1.08;
-}
-
-.description {
-  margin: 0.65rem 0 0;
-  color: var(--muted);
-  font-size: 0.86rem;
-  line-height: 1.62;
-}
-
-.footerSlot {
-  margin-top: 1.4rem;
-}
-
-.mainFooter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem 1.25rem;
-  margin-top: auto;
-  color: var(--muted);
-  font-size: 0.68rem;
-}
-
+.header,
+.mainFooter,
 .mainFooter nav {
   display: flex;
-  gap: 0.9rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
 }
-
-.mainFooter a {
-  color: var(--muted);
+.header,
+.mainFooter {
+  width: min(90%, 1120px);
+  margin: auto;
+  padding: 22px 0;
+}
+.brand {
+  display: flex;
+  --logo-ink: var(--fg);
+  --logo-flow: var(--accent);
   text-decoration: none;
 }
-
-.mainFooter a:hover {
+.brand svg {
+  display: none;
+}
+.header button {
+  width: auto;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.main {
+  display: grid;
+  place-items: center;
+  padding: clamp(24px, 5vh, 64px) 20px;
+}
+.formWrap {
+  width: min(100%, 390px);
+  min-width: 0;
+}
+.formHead {
+  text-align: center;
+  margin-bottom: 32px;
+}
+.eyebrow {
+  color: var(--accent);
+  font:
+    italic 22px/1.3 Georgia,
+    serif;
+  margin: 0 0 8px;
+}
+.title {
+  font-size: clamp(34px, 5vw, 44px);
+  font-weight: 550;
+  letter-spacing: -0.055em;
+  line-height: 1.06;
+  margin-bottom: 14px;
+}
+.description {
+  color: var(--muted);
+  font-size: 15px;
+  text-wrap: balance;
+}
+.formWrap input {
+  height: 48px;
+  font-size: 16px;
+  border-radius: 9px;
+  background: var(--bg-raised);
+}
+.formWrap button[type='submit'] {
+  background: var(--fg);
+  color: var(--bg);
+  border: 0;
+  border-radius: 32px;
+  min-height: 48px;
+  font-size: 15px;
+  margin-top: 6px;
+  box-shadow: none;
+}
+.formWrap button[type='submit']:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.password {
+  position: relative;
+}
+.password input {
+  padding-right: 66px;
+}
+.password button {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 550;
   color: var(--fg);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.password button:hover {
   text-decoration: underline;
-  text-underline-offset: 0.2em;
 }
-
-@media (max-width: 960px) {
-  .shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .aside {
-    display: none;
-  }
-
-  .mobileBrand {
-    display: inline-flex;
-    color: var(--fg);
-    text-decoration: none;
-  }
-
-  .formWrap {
-    margin: 0 auto;
-    padding-top: clamp(2.2rem, 7vh, 4rem);
-  }
+.formWrap form > p,
+.footerSlot p {
+  font-size: 14px;
+  text-align: center;
 }
-
-@media (max-width: 480px) {
-  .main {
-    padding: 1.1rem;
+.footerSlot {
+  margin-top: 25px;
+}
+.mainFooter {
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.mainFooter a {
+  color: inherit;
+  text-decoration: none;
+}
+.mainFooter a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 520px) {
+  .header {
+    gap: 6px;
   }
-
-  .formWrap {
-    padding-bottom: 2rem;
+  .header button {
+    padding: 6px;
+    gap: 6px;
   }
-
   .mainFooter {
-    justify-content: center;
-    text-align: center;
-  }
-}
-
-/* Short laptop screens: the copy is the first thing to go, not the form. */
-@media (max-height: 46rem) and (min-width: 961px) {
-  .preview {
-    display: none;
-  }
-
-  .asideCopy {
-    margin-top: 2.2rem;
-  }
-
-  .asideFootnote {
-    margin-top: auto;
+    flex-direction: column-reverse;
+    gap: 10px;
   }
 }
