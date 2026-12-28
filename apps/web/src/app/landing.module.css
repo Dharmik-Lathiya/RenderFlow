@@ -331,7 +331,7 @@
 .gallery .posters + .split {
   margin-top: 5vw;
 }
-.plan p + h3 {
+.plan div + div {
   margin-top: 30px;
 }
 .caption a {
@@ -342,5 +342,57 @@
   .caption {
     gap: 8px;
     flex-wrap: wrap;
+  }
+}
+.fan {
+  perspective: 1100px;
+  padding: 2% 5% 5%;
+}
+.fan .posters {
+  transform-style: preserve-3d;
+  gap: 0;
+}
+.fan svg {
+  box-shadow:
+    0 12px 32px #3922081a,
+    0 2px 6px #39220812;
+  transform: translateZ(42px);
+}
+.fan svg:first-child {
+  transform: translate(2%, 6%) rotateY(9deg) rotate(-7deg);
+}
+.fan svg:last-child {
+  transform: translate(-2%, 6%) rotateY(-9deg) rotate(7deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fan svg {
+    transition: transform 0.55s cubic-bezier(0.2, 0.75, 0.24, 1);
+    animation: arrive 0.8s ease-out backwards;
+  }
+  .fan svg:nth-child(2) {
+    animation-delay: 0.1s;
+  }
+  .fan svg:last-child {
+    animation-delay: 0.2s;
+  }
+  @media (hover: hover) {
+    .fan .posters svg:hover {
+      transform: translate3d(0, -3%, 80px);
+    }
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 22px;
+  }
+}
+@media (max-width: 650px) {
+  .fan {
+    perspective: 700px;
+    padding-bottom: 8%;
+  }
+  .fan .posters svg:nth-child(2) {
+    transform: translateZ(14px);
   }
 }

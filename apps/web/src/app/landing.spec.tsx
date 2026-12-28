@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { Providers } from '../lib/providers';
 import FAQPage from './faq/page';
@@ -94,6 +94,22 @@ describe('landing page', () => {
     );
   });
 
+  it('pairs each selectable day with a poster, caption and time', () => {
+    renderLanding();
+    const days = screen.getAllByRole('radio');
+    expect(days).toHaveLength(3);
+    expect(days[0]).toBeChecked();
+    for (const day of days) {
+      fireEvent.click(day);
+      expect(day).toBeChecked();
+      const preview = document.getElementById(day.getAttribute('aria-controls') ?? '');
+      expect(preview?.querySelector('svg')).toBeInTheDocument();
+      expect(preview?.querySelector('p')).not.toBeEmptyDOMElement();
+      expect(preview).toHaveTextContent(
+        day.closest('div')?.querySelector('time')?.textContent ?? 'missing',
+      );
+    }
+  });
   it('uses native details for the FAQ', () => {
     const { container } = render(<FAQPage />);
 

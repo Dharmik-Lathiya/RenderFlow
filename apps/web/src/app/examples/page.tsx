@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MarketingPage } from '../../components/marketing';
 import styles from '../landing.module.css';
-import { Campaign } from '../campaign';
+import { Campaign, destinations } from '../campaign';
 
 export const metadata: Metadata = {
   title: 'Slow travel — RenderFlow',
@@ -35,20 +35,14 @@ export default function Page() {
         <section className={styles.split}>
           <h2>Posting plan</h2>
           <div className={styles.plan}>
-            <h3>Monday · Amalfi</h3>
-            <p>
-              Take the long way down to the harbour. There’s a lemon stand halfway down the steps.
-            </p>
-            <h3>Wednesday · Fuji</h3>
-            <p>
-              Get to the lake before the first boat leaves. On a still morning you’ll see the
-              mountain twice.
-            </p>
-            <h3>Friday · Sahara</h3>
-            <p>
-              Stay after the sun slips behind the dunes. Give your eyes a few minutes to find the
-              first stars.
-            </p>
+            {destinations.map((post) => (
+              <div key={post.name}>
+                <h3>
+                  {post.day} · {post.name}
+                </h3>
+                <p>{post.caption}</p>
+              </div>
+            ))}
           </div>
         </section>
       </div>

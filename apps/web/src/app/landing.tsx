@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CampaignStudio } from './campaign-studio';
 import { Campaign } from './campaign';
 
 import { ArrowRight, MarketingPage } from '../components/marketing';
@@ -25,12 +26,15 @@ export function Landing({ fontClassName }: { fontClassName?: string }) {
         </div>
       </section>
       <section className={styles.gallery} aria-label="Campaign example">
-        <Campaign />
+        <div className={styles.fan}>
+          <Campaign />
+        </div>
         <div className={styles.caption}>
           <span>Sample campaign / Slow travel</span>
           <Link href="/examples">View campaign →</Link>
         </div>
       </section>
+      <CampaignStudio />
       <section className={styles.end}>
         <h2>Start your first campaign</h2>
         <Link className={styles.primaryCta} href="/register">

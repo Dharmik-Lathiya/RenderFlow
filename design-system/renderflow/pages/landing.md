@@ -52,7 +52,7 @@ above its content.
 
 - Centre the headline and actions. Use Geist for the first line and italic
   Georgia for the second. Reserve ember for emphasis and ink for primary actions.
-- Keep the sample series together in three equal columns at every width.
+- Fan the three posters across the hero. The weekly preview uses native radio controls to switch between posts. Respect reduced motion for both the posters and the preview.
   Link to `/examples` for the brief, captions and posting plan.
 - Use an ordered list on `/how-it-works` and native disclosures on `/faq`.
   All public navigation links open routes with their own canonical URLs.
