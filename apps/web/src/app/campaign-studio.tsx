@@ -5,49 +5,64 @@ import styles from './campaign-studio.module.css';
 export function CampaignStudio() {
   return (
     <section className={styles.studio} aria-labelledby="studio-heading">
-      <div className={styles.layout}>
-        <header>
-          <p className={styles.label}>Studio preview / Slow travel</p>
-          <h2 id="studio-heading">
-            One brief. <em>Three posts.</em>
-          </h2>
-          <p>Choose a day to preview its artwork, caption and publishing time.</p>
-        </header>
-        <fieldset className={styles.schedule}>
-          <legend>Sample schedule</legend>
-          {destinations.map((post, index) => (
-            <div key={post.name} className={styles.entry}>
-              <input
-                type="radio"
-                name="sample-day"
-                id={post.day}
-                defaultChecked={index === 0}
-                aria-controls={post.name}
-              />
-              <label htmlFor={post.day}>
-                <span>{post.day}</span>
-                <strong>{post.name}</strong>
-                <time>{post.time}</time>
-              </label>
-              <article
-                className={styles.preview}
-                id={post.name}
-                aria-label={post.name + ' sample post'}
-              >
-                <div className={styles.account}>
-                  <span className={styles.avatar}>S</span>Slow travel{' '}
+      <header className={styles.heading}>
+        <h2 id="studio-heading">
+          One brief. <em>Three posts.</em>
+        </h2>
+        <Link href="/how-it-works">How it works →</Link>
+      </header>
+      <fieldset className={styles.schedule}>
+        <legend>Preview the Slow travel campaign by day</legend>
+        {destinations.map((post, index) => (
+          <div key={post.name} className={styles.entry}>
+            <input
+              type="radio"
+              name="sample-day"
+              id={post.day}
+              defaultChecked={index === 0}
+              aria-controls={post.name}
+            />
+            <label htmlFor={post.day}>
+              <span>{post.day}</span>
+            </label>
+            <article
+              className={styles.preview}
+              id={post.name}
+              aria-label={post.name + ' sample post'}
+            >
+              <div className={styles.landscape} aria-hidden="true">
+                <Poster {...post} landscape />
+              </div>
+              <div className={styles.copy}>
+                <span className={styles.series}>Slow travel / 0{index + 1}</span>
+                <h3>
+                  {post.name}
+                  <em>, {post.country}</em>
+                </h3>
+                <p>{post.caption}</p>
+                <div className={styles.publish}>
+                  <svg
+                    aria-hidden="true"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.65"
+                    strokeLinecap="round"
+                  >
+                    <rect x="3" y="5" width="18" height="16" rx="3" />
+                    <path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5" />
+                  </svg>
                   <span>
-                    {post.day} · {post.time}
+                    Scheduled for {post.day} at <time>{post.time}</time>
                   </span>
                 </div>
-                <Poster {...post} />
-                <p>{post.caption}</p>
-              </article>
-            </div>
-          ))}
-        </fieldset>
-        <Link href="/how-it-works">Explore the workflow →</Link>
-      </div>
+              </div>
+            </article>
+          </div>
+        ))}
+      </fieldset>
     </section>
   );
 }

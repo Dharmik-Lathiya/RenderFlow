@@ -52,7 +52,7 @@ above its content.
 
 - Centre the headline and actions. Use Geist for the first line and italic
   Georgia for the second. Reserve ember for emphasis and ink for primary actions.
-- Fan the three posters across the hero. The weekly preview uses native radio controls to switch between posts. Respect reduced motion for both the posters and the preview.
+- Fan the three posters across the hero. The weekly preview uses a row of native radio controls to switch days. Show one landscape illustration, caption and publishing time at a time. Respect reduced motion for both the posters and the preview.
   Link to `/examples` for the brief, captions and posting plan.
 - Use an ordered list on `/how-it-works` and native disclosures on `/faq`.
   All public navigation links open routes with their own canonical URLs.

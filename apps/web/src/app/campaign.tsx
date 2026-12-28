@@ -6,7 +6,7 @@ export const destinations = [
     day: 'Monday',
     time: '09:00',
     caption: 'Take the long way down to the harbour. There’s a lemon stand halfway down the steps.',
-    country: 'ITALY',
+    country: 'Italy',
     sky: '#ffb87c',
     water: '#3579ac',
     ink: '#113b58',
@@ -17,7 +17,7 @@ export const destinations = [
     time: '07:30',
     caption:
       'Get to the lake before the first boat leaves. On a still morning you’ll see the mountain twice.',
-    country: 'JAPAN',
+    country: 'Japan',
     sky: '#f4e7cd',
     water: '#729fad',
     ink: '#1b3645',
@@ -28,7 +28,7 @@ export const destinations = [
     time: '18:15',
     caption:
       'Stay after the sun slips behind the dunes. Give your eyes a few minutes to find the first stars.',
-    country: 'MOROCCO',
+    country: 'Morocco',
     sky: '#ef7953',
     water: '#eda13e',
     ink: '#55271e',
@@ -48,16 +48,28 @@ export function Campaign() {
     </div>
   );
 }
-export function Poster({ name, country, sky, water, ink }: (typeof destinations)[number]) {
+export function Poster({
+  name,
+  country,
+  sky,
+  water,
+  ink,
+  landscape = false,
+}: (typeof destinations)[number] & { landscape?: boolean }) {
   return (
-    <svg viewBox="0 0 360 420" aria-hidden="true" fill={ink}>
+    <svg
+      viewBox={landscape ? '0 120 360 300' : '0 0 360 420'}
+      preserveAspectRatio={landscape ? 'xMidYMid slice' : 'xMidYMid meet'}
+      aria-hidden="true"
+      fill={ink}
+    >
       <rect width="360" height="420" fill={sky} />
       <g textAnchor="middle">
         <text x="180" y="80" fontFamily="Georgia, serif" fontSize="76" letterSpacing="-4">
           {name}
         </text>
         <text x="183" y="111" fontSize="11" fontWeight="600" letterSpacing="6">
-          {country}
+          {country.toUpperCase()}
         </text>
       </g>
       <circle

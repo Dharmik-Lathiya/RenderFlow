@@ -99,15 +99,21 @@ describe('landing page', () => {
     const days = screen.getAllByRole('radio');
     expect(days).toHaveLength(3);
     expect(days[0]).toBeChecked();
-    for (const day of days) {
+    const schedule = [
+      ['Monday', 'Amalfi', '09:00'],
+      ['Wednesday', 'Fuji', '07:30'],
+      ['Friday', 'Sahara', '18:15'],
+    ] as const;
+    for (const [name, destination, time] of schedule) {
+      const day = screen.getByRole('radio', { name });
       fireEvent.click(day);
       expect(day).toBeChecked();
       const preview = document.getElementById(day.getAttribute('aria-controls') ?? '');
       expect(preview?.querySelector('svg')).toBeInTheDocument();
       expect(preview?.querySelector('p')).not.toBeEmptyDOMElement();
-      expect(preview).toHaveTextContent(
-        day.closest('div')?.querySelector('time')?.textContent ?? 'missing',
-      );
+      expect(preview?.querySelector('h3')).toHaveTextContent(destination);
+      expect(preview).toHaveTextContent(`Scheduled for ${name} at ${time}`);
+      expect(preview?.querySelector('time')).toHaveTextContent(time);
     }
   });
   it('uses native details for the FAQ', () => {
